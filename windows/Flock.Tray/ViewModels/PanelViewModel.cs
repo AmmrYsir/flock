@@ -40,7 +40,7 @@ public sealed class PanelViewModel : ObservableObject, IDisposable
         OpenLogsCommand = new RelayCommand(() => App.Current.Open(WindowKind.Logs));
         OpenSetupCommand = new RelayCommand(() => App.Current.Open(WindowKind.Setup));
         OpenSettingsCommand = new RelayCommand(() => App.Current.Open(WindowKind.Settings));
-        QuitCommand = new RelayCommand(() => App.Current.Quit());
+        QuitCommand = new RelayCommand(() => App.Current.QuitFlock());
         RefreshRows();
     }
 
@@ -115,6 +115,9 @@ public sealed class PanelViewModel : ObservableObject, IDisposable
     public Visibility NotRunningVisibility => HasStatusContent ? Visibility.Collapsed : Visibility.Visible;
     public Visibility SetupVisibility => NeedsSetup ? Visibility.Visible : Visibility.Collapsed;
     public Visibility UpdatingVisibility => !NeedsSetup && IsUpdating ? Visibility.Visible : Visibility.Collapsed;
+    /// <summary>Not stopped by the user, and still no answer: the panel says why.</summary>
+    public Visibility DownVisibility => !NeedsSetup && !IsUpdating && !IsRestarting && !IsRunning && !model.IsOff ? Visibility.Visible : Visibility.Collapsed;
+    public string DownMessage => model.Error ?? Strings.Common_FlockNotRunning;
     public Visibility FlockSwitchVisibility => NeedsSetup ? Visibility.Collapsed : Visibility.Visible;
     public Visibility FooterVisibility => HasStatusContent ? Visibility.Visible : Visibility.Collapsed;
     public Visibility MailCountVisibility => MailCount > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -230,6 +233,8 @@ public sealed class PanelViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(NotRunningVisibility));
         OnPropertyChanged(nameof(SetupVisibility));
         OnPropertyChanged(nameof(UpdatingVisibility));
+        OnPropertyChanged(nameof(DownVisibility));
+        OnPropertyChanged(nameof(DownMessage));
         OnPropertyChanged(nameof(FlockSwitchVisibility));
         OnPropertyChanged(nameof(FooterVisibility));
         OnPropertyChanged(nameof(MailCountVisibility));

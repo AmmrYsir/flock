@@ -324,6 +324,37 @@ func TestRemovesStaleSocket(t *testing.T) {
 	startDaemon(t, root)
 }
 
+func TestShutdownRequestEndsTheDaemonCleanly(t *testing.T) {
+	root, _ := testRoot(t, nil)
+	done := make(chan error, 1)
+	go func() { done <- Run(context.Background(), Config{Root: root, Version: "dev"}) }()
+
+	client := api.NewClient(paths.Socket(root))
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if _, err := client.Status(context.Background()); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("daemon did not become ready")
+		}
+	}
+
+	if err := client.Shutdown(context.Background()); err != nil {
+		t.Fatalf("shutdown: %v", err)
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("want a clean exit, got %v", err)
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("daemon kept running after the shutdown request")
+	}
+	if _, err := client.Status(context.Background()); !errors.Is(err, api.ErrDaemonNotRunning) {
+		t.Fatalf("want ErrDaemonNotRunning after the shutdown, got %v", err)
+	}
+}
+
 func TestClientReportsDaemonNotRunning(t *testing.T) {
 	client := api.NewClient(paths.Socket(shortTempDir(t)))
 

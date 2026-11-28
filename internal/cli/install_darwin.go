@@ -166,6 +166,10 @@ func installService(root, bin string) error {
 
 	domain := "gui/" + strconv.Itoa(os.Getuid())
 	stopService(domain)
+	// An update of a stopped Flock leaves it stopped: `flock start` loads the agent.
+	if isStopped(root) {
+		return nil
+	}
 	return bootstrapService(domain, path)
 }
 
@@ -491,8 +495,18 @@ func appDirs() []string {
 	}
 }
 
-// stopDaemon unloads the agent, which stops the daemon and everything it runs, until restartService
-// or the next login loads it again.
+// stayStopped unloads the agent a stopped Flock was started by (at login): launchd would start a
+// daemon that only exits again and again (KeepAlive). Unloading ends this process.
+func stayStopped(root string) {
+	// Not for a daemon run by hand, or when `flock start` came in between.
+	if os.Getenv("XPC_SERVICE_NAME") != launchLabel || !isStopped(root) {
+		return
+	}
+	_ = exec.Command("launchctl", "bootout", "gui/"+strconv.Itoa(os.Getuid())+"/"+launchLabel).Run()
+}
+
+// stopDaemon unloads the agent, which stops the daemon and everything it runs (launchd asks the
+// daemon to end, and it stops its services), until restartService loads it again.
 func stopDaemon() error {
 	target := "gui/" + strconv.Itoa(os.Getuid()) + "/" + launchLabel
 	stopService("gui/" + strconv.Itoa(os.Getuid()))

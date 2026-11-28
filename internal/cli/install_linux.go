@@ -318,6 +318,10 @@ func installService(root, _ string) error {
 	if !serviceInstalled() {
 		return fmt.Errorf("%s isn't set up — run `flock install` without --skip-privileged", unitName(name))
 	}
+	// An update of a stopped Flock leaves it stopped: `flock start` starts the unit.
+	if isStopped(root) {
+		return nil
+	}
 	return systemctl("restart", unitName(name))
 }
 
@@ -339,9 +343,21 @@ func uninstallService() error {
 	return systemctl("stop", unitName(name))
 }
 
-// stopDaemon makes systemd stop the daemon until restartService or the next boot starts it.
+// stopDaemon makes systemd stop the daemon (it asks the daemon to end, which stops its services)
+// until restartService starts it.
 func stopDaemon() error {
 	return uninstallService()
+}
+
+// stayStopped stops the unit a stopped Flock was started by (with the computer): systemd would
+// start a daemon that only exits again and again (Restart=always). Stopping ends this process.
+func stayStopped(root string) {
+	name, err := serviceUser()
+	// Not for a daemon run by hand, or when `flock start` came in between.
+	if err != nil || os.Getenv("INVOCATION_ID") == "" || !isStopped(root) {
+		return
+	}
+	_ = systemctl("stop", unitName(name))
 }
 
 // restartService makes systemd stop and start the daemon.

@@ -96,10 +96,20 @@ func newInstallCommand() *cobra.Command {
 			// Until the first install gets through its privileged steps, Flock isn't set up: the apps
 			// take a registered daemon for a finished setup (Installation.isSetUp, IsSetUp).
 			firstInstall := !serviceInstalled()
+			if firstInstall {
+				// A setup turns Flock on; an update leaves a stopped Flock stopped.
+				if err := clearStopped(s.root); err != nil {
+					return err
+				}
+			}
 			if err := installService(s.root, bin); err != nil {
 				return fmt.Errorf("install background service: %w", err)
 			}
-			cmd.Println("✓ daemon runs in the background and starts " + serviceStarts)
+			if isStopped(s.root) {
+				cmd.Println("✓ daemon is installed; Flock is stopped — `flock start` starts it")
+			} else {
+				cmd.Println("✓ daemon runs in the background and starts " + serviceStarts)
+			}
 
 			if skipPrivileged || privilegedFirst {
 				return nil

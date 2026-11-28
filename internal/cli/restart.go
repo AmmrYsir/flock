@@ -8,6 +8,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"flock/internal/api"
+	"flock/internal/paths"
 )
 
 func newRestartCommand() *cobra.Command {
@@ -18,6 +19,11 @@ func newRestartCommand() *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			s, err := load()
 			if err != nil {
+				return err
+			}
+
+			// Flock is on again, also for the daemon the system starts at the next login.
+			if err := clearStopped(s.root); err != nil {
 				return err
 			}
 
@@ -37,7 +43,7 @@ func newRestartCommand() *cobra.Command {
 			}
 
 			// Wait for a new daemon (different PID) to answer.
-			deadline := time.Now().Add(15 * time.Second)
+			deadline, again := time.Now().Add(20*time.Second), time.Now().Add(6*time.Second)
 			for time.Now().Before(deadline) {
 				st, err := s.client().Status(cmd.Context())
 				if err == nil && st.PID != before.PID {
@@ -50,15 +56,23 @@ func newRestartCommand() *cobra.Command {
 				if err != nil && !errors.Is(err, api.ErrDaemonNotRunning) {
 					return err
 				}
+				// A daemon the system started just before (at login) may have seen Flock stopped and
+				// taken itself out of the service manager after this command started it: once more.
+				if err != nil && !again.IsZero() && time.Now().After(again) {
+					again = time.Time{}
+					if err := restartService(); err != nil {
+						return err
+					}
+				}
 				time.Sleep(200 * time.Millisecond)
 			}
-			return fmt.Errorf("daemon did not come back within 15s — see `flock logs daemon`")
+			return fmt.Errorf("daemon did not come back within 20s — see `flock logs daemon`")
 		},
 	}
 }
 
 // newStartCommand starts the daemon after `flock stop` (restartService also loads it again) and
-// leaves a running one alone.
+// leaves a running one alone. Like `flock restart`, it turns Flock on again for the next login too.
 func newStartCommand() *cobra.Command {
 	cmd := newRestartCommand()
 	cmd.Use, cmd.Short = "start", "Start the background daemon and all services after `flock stop`"
@@ -71,6 +85,14 @@ func newStopCommand() *cobra.Command {
 		Short: "Stop the background daemon and all services until `flock start`",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			root, err := paths.Root()
+			if err != nil {
+				return err
+			}
+			// First, so a daemon the service manager starts meanwhile doesn't run either.
+			if err := markStopped(root); err != nil {
+				return err
+			}
 			if err := stopDaemon(); err != nil {
 				return err
 			}

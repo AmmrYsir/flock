@@ -207,6 +207,9 @@ fn main() -> glib::ExitCode {
         }
         let main = window::MainWindow::new(app, m.clone());
         m.start_polling();
+        if screenshot.is_none() {
+            m.start_if_stopped();
+        }
         w.main.replace(Some(main.clone()));
         // At login, the window only shows if there is no tray to stay in.
         let mut shown = (!background || screenshot.is_some()).then(|| w.main()).flatten();
@@ -240,7 +243,8 @@ fn main() -> glib::ExitCode {
     });
 
     // app.settings opens General, app.open('settings/sites') a pane, app.open('mail') a window.
-    let quit = gio::ActionEntry::builder("quit").activate(|app: &adw::Application, _, _| app.quit()).build();
+    let m = model.clone();
+    let quit = gio::ActionEntry::builder("quit").activate(move |app: &adw::Application, _, _| quit_flock(app, &m)).build();
     let (m, w) = (model.clone(), windows.clone());
     let open_action = gio::ActionEntry::builder("open")
         .parameter_type(Some(glib::VariantTy::STRING))
@@ -313,8 +317,25 @@ fn start_tray(app: &adw::Application, model: &Rc<model::AppModel>, windows: &Rc<
         tray::Command::Restart => m.restart(),
         tray::Command::Start => m.start(),
         tray::Command::Stop => m.stop(),
-        tray::Command::Quit => app.quit(),
+        tray::Command::Quit => quit_flock(&app, &m),
         tray::Command::Available(_) => {}
+    });
+}
+
+/// The user's Quit (the menus, Ctrl+Q): stops the daemon and everything it runs first, as quitting
+/// other local environments does. Closing the window where there is no tray, logging out and
+/// shutting down don't come here, so Flock is then still on.
+fn quit_flock(app: &adw::Application, model: &Rc<model::AppModel>) {
+    if model.needs_setup() {
+        app.quit();
+        return;
+    }
+    // The app stays until `flock stop` is done, also with every window closed.
+    let guard = app.hold();
+    let app = app.clone();
+    model.stop_then(move || {
+        drop(guard);
+        app.quit();
     });
 }
 

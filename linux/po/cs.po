@@ -130,6 +130,9 @@ msgstr "Běží · {version}"
 msgid "app.shared_database"
 msgstr "sdílená"
 
+msgid "app.stopped"
+msgstr "Flock je zastavený"
+
 msgid "app.unexpected_answer_from_flock_error"
 msgstr "neočekávaná odpověď od Flocku: {error}"
 
@@ -769,6 +772,9 @@ msgstr "Vyžaduje pozornost"
 msgid "menu.status.not_set_up"
 msgstr "Nenastaveno"
 
+msgid "menu.status.stopped"
+msgstr "Zastaveno"
+
 msgid "menu.stop_flock"
 msgstr "Zastavit Flock"
 
@@ -1151,7 +1157,7 @@ msgid "settings.pane.sites"
 msgstr "Weby"
 
 msgid "settings.start_daemon_to_change"
-msgstr "Pro změnu nastavení spusťte démona."
+msgstr "Pro změnu nastavení spusťte Flock."
 
 msgid "setup.as_soon_as_flock_can"
 msgid_plural "setup.as_soon_as_flock_can"

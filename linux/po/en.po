@@ -133,6 +133,10 @@ msgstr "Running · {version}"
 msgid "app.shared_database"
 msgstr "shared"
 
+#. Title where a window can't show its content because the user turned Flock off
+msgid "app.stopped"
+msgstr "Flock is stopped"
+
 msgid "app.unexpected_answer_from_flock_error"
 msgstr "unexpected answer from Flock: {error}"
 
@@ -795,6 +799,10 @@ msgstr "Needs attention"
 msgid "menu.status.not_set_up"
 msgstr "Not set up"
 
+#. Flock's state after the user turned it off (the switch, Quit or `flock stop`)
+msgid "menu.status.stopped"
+msgstr "Stopped"
+
 #. Stops the daemon and its services until Flock is started again
 msgid "menu.stop_flock"
 msgstr "Stop Flock"
@@ -1198,7 +1206,7 @@ msgid "settings.pane.sites"
 msgstr "Sites"
 
 msgid "settings.start_daemon_to_change"
-msgstr "Start the daemon to change its settings."
+msgstr "Start Flock to change its settings."
 
 msgid "setup.as_soon_as_flock_can"
 msgid_plural "setup.as_soon_as_flock_can"

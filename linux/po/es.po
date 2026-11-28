@@ -129,6 +129,9 @@ msgstr "En ejecución · {version}"
 msgid "app.shared_database"
 msgstr "compartida"
 
+msgid "app.stopped"
+msgstr "Flock está detenido"
+
 msgid "app.unexpected_answer_from_flock_error"
 msgstr "respuesta inesperada de Flock: {error}"
 
@@ -762,6 +765,9 @@ msgstr "Requiere atención"
 msgid "menu.status.not_set_up"
 msgstr "Sin configurar"
 
+msgid "menu.status.stopped"
+msgstr "Detenido"
+
 msgid "menu.stop_flock"
 msgstr "Detener Flock"
 
@@ -1144,7 +1150,7 @@ msgid "settings.pane.sites"
 msgstr "Sitios"
 
 msgid "settings.start_daemon_to_change"
-msgstr "Inicia el demonio para cambiar su configuración."
+msgstr "Inicia Flock para cambiar su configuración."
 
 msgid "setup.as_soon_as_flock_can"
 msgid_plural "setup.as_soon_as_flock_can"

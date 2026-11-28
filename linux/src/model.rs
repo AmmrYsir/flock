@@ -12,6 +12,7 @@ use crate::api::{Client, Error, SettingsChange, Status};
 use crate::i18n::tr;
 use crate::installation;
 use crate::links::Link;
+use crate::paths;
 
 /// How often the daemon is asked for its status.
 const POLL_INTERVAL: Duration = Duration::from_secs(2);
@@ -65,6 +66,11 @@ impl AppModel {
 
     pub fn is_restarting(&self) -> bool {
         self.restarting.get()
+    }
+
+    /// The daemon doesn't answer because the user stopped Flock, not because something is wrong.
+    pub fn is_off(&self) -> bool {
+        self.status.borrow().is_none() && paths::stopped().exists()
     }
 
     pub fn link(&self) -> Option<Link> {
@@ -162,22 +168,37 @@ impl AppModel {
 
     /// Runs `flock restart`, which also starts a stopped daemon.
     pub fn restart(self: &Rc<Self>) {
-        self.lifecycle("restart");
+        self.lifecycle("restart", || {});
     }
 
     /// Runs `flock start` after `stop`.
     pub fn start(self: &Rc<Self>) {
-        self.lifecycle("start");
+        self.lifecycle("start", || {});
     }
 
-    /// Runs `flock stop`: the daemon and everything it runs stop until `start` or the next login.
+    /// Runs `flock stop`: the daemon and everything it runs stop until `start`, also over a restart
+    /// of the computer.
     pub fn stop(self: &Rc<Self>) {
-        self.lifecycle("stop");
+        self.lifecycle("stop", || {});
     }
 
-    /// Runs one command at a time, like the Windows tray: one that comes while another runs is ignored.
-    fn lifecycle(self: &Rc<Self>, command: &'static str) {
+    /// Stops Flock for the user's Quit, then calls done (also when it could not be stopped).
+    pub fn stop_then(self: &Rc<Self>, done: impl FnOnce() + 'static) {
+        self.lifecycle("stop", done);
+    }
+
+    /// Starting the app starts Flock: quitting it stopped the daemon, and so did the switch.
+    pub fn start_if_stopped(self: &Rc<Self>) {
+        if !self.needs_setup() && paths::stopped().exists() {
+            self.start();
+        }
+    }
+
+    /// Runs one command at a time, like the Windows tray: one that comes while another runs is
+    /// ignored (done is still called).
+    fn lifecycle(self: &Rc<Self>, command: &'static str, done: impl FnOnce() + 'static) {
         if self.restarting.replace(true) {
+            done();
             return;
         }
         self.changed();
@@ -188,6 +209,7 @@ impl AppModel {
             this.action_error.replace(if out.ok { None } else { Some(out.text) });
             this.changed();
             this.refresh();
+            done();
         });
     }
 
@@ -203,6 +225,7 @@ impl AppModel {
             (_, true) => tr!("menu.status.not_set_up").to_owned(),
             (Some(s), _) if s.is_degraded() => tr!("app.needs_attention_version", version = display_version(&s.version)),
             (Some(s), _) => tr!("app.running_version", version = display_version(&s.version)),
+            (None, _) if paths::stopped().exists() => tr!("menu.status.stopped").to_owned(),
             (None, _) => tr!("sites.proxy.not_running").to_owned(),
         }
     }

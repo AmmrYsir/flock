@@ -218,6 +218,10 @@ Details are in %LocalAppData%\Flock\tray.log.</value>
     <data name="App_OutcomeUnknown" xml:space="preserve">
         <value>The connection failed. The change may have completed; refresh its state before retrying.</value>
     </data>
+    <data name="App_Stopped" xml:space="preserve">
+        <value>Flock is stopped</value>
+        <comment>Title where a window can't show its content because the user turned Flock off</comment>
+    </data>
     <data name="App_Timeout" xml:space="preserve">
         <value>Flock did not answer {0} {1} in time</value>
         <comment>{0}: the HTTP method, {1}: the API path</comment>
@@ -1001,6 +1005,10 @@ Details are in %LocalAppData%\Flock\tray.log.</value>
     <data name="Menu_Status_Running" xml:space="preserve">
         <value>Running</value>
     </data>
+    <data name="Menu_Status_Stopped" xml:space="preserve">
+        <value>Stopped</value>
+        <comment>Flock's state after the user turned it off (the switch, Quit or `flock stop`)</comment>
+    </data>
     <data name="Menu_Status_Updating" xml:space="preserve">
         <value>Updating…</value>
     </data>
@@ -1550,7 +1558,7 @@ Details are in %LocalAppData%\Flock\tray.log.</value>
         <value>Preference save canceled.</value>
     </data>
     <data name="Settings_StartDaemonToChange" xml:space="preserve">
-        <value>Start the daemon to change its settings.</value>
+        <value>Start Flock to change its settings.</value>
     </data>
     <data name="Settings_WindowTitle" xml:space="preserve">
         <value>Flock Settings</value>

@@ -108,8 +108,11 @@ public sealed class RuntimeService
     public string Headline => IsUpdating ? Strings.Menu_Status_Updating
         : NeedsSetup ? Strings.Menu_Status_NotSetUp
         : Status is { } status ? $"{(status.IsDegraded ? Strings.Menu_Status_NeedsAttention : Strings.Menu_Status_Running)} · v{status.Version}"
+        : IsOff ? Strings.Menu_Status_Stopped
         : Strings.Menu_Status_NotRunning;
     public bool IsRunning => Status is not null;
+    /// <summary>The daemon doesn't answer because the user stopped Flock, not because something is wrong.</summary>
+    public bool IsOff => !IsRunning && File.Exists(FlockPaths.Stopped);
     public bool IsDegraded => Status?.IsDegraded ?? false;
     public UpdateService UpdateService { get; }
     public TimeProvider TimeProvider { get; }
@@ -186,8 +189,24 @@ public sealed class RuntimeService
     /// <summary>Starts the daemon after <see cref="StopAsync" />.</summary>
     public Task StartAsync() => RunLifecycleAsync("start", Strings.App_CouldNotStart);
 
-    /// <summary>Stops the daemon and everything it runs until <see cref="StartAsync" /> or the next sign-in.</summary>
+    /// <summary>Stops the daemon and everything it runs until <see cref="StartAsync" />, also over a sign-in.</summary>
     public Task StopAsync() => RunLifecycleAsync("stop", Strings.App_CouldNotStop);
+
+    /// <summary>
+    /// Starting the app starts Flock: quitting it stopped the daemon, and so did the switch. An update's
+    /// `flock install` leaves a stopped Flock stopped, so this waits for it.
+    /// </summary>
+    public async Task StartIfStoppedAsync()
+    {
+        while (IsUpdating)
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(500));
+        }
+        if (!NeedsSetup && File.Exists(FlockPaths.Stopped))
+        {
+            await StartAsync();
+        }
+    }
 
     private async Task RunLifecycleAsync(string command, string error)
     {

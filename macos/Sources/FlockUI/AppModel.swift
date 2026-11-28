@@ -90,18 +90,35 @@ final class AppModel {
         startPolling()
         settings.onChange = { [weak self] in await self?.refresh() }
 
-        if !needsSetup, installation.needsUpdate(recorded: UserDefaults.standard.string(forKey: Self.installedFlockKey)) {
-            Task { await updateInstallation() }
+        isOff = Self.flockIsStopped
+        let update = !needsSetup && installation.needsUpdate(recorded: UserDefaults.standard.string(forKey: Self.installedFlockKey))
+        Task {
+            if update {
+                await updateInstallation()
+            }
+            // Starting the app starts Flock: quitting it stopped the daemon, and so did the switch.
+            if !needsSetup, Self.flockIsStopped {
+                await start()
+            }
         }
         updater.start()
+        AppDelegate.stopFlock = { [weak self] in await self?.stopForQuit() }
     }
 
     var isRunning: Bool { status != nil }
     var isDegraded: Bool { status?.isDegraded ?? false }
 
-    /// The logomark for the daemon's state: stopped is dimmed, a warning adds a badge.
+    /// The daemon doesn't answer because the user stopped Flock, not because something is wrong.
+    private(set) var isOff = false
+
+    private static var flockIsStopped: Bool { FileManager.default.fileExists(atPath: FlockPaths.stopped.path) }
+
+    /// The logomark for the daemon's state: a dot says what isn't as usual (see LogoMark.Mode).
     var logoMark: LogoMark.Mode {
-        guard isRunning, !needsSetup else { return .stopped }
+        if needsSetup || isRestarting || isUpdating {
+            return isRunning ? .running : .off
+        }
+        guard isRunning else { return isOff ? .off : .down }
         return isDegraded ? .warning : .running
     }
 
@@ -117,7 +134,7 @@ final class AppModel {
         if let status {
             return "\(status.isDegraded ? String(localized: "menu.status.needs_attention") : String(localized: "sites.proxy.running")) · v\(status.version)"
         }
-        return String(localized: "sites.proxy.not_running")
+        return isOff ? String(localized: "menu.status.stopped") : String(localized: "sites.proxy.not_running")
     }
 
     private func startPolling() {
@@ -135,6 +152,7 @@ final class AppModel {
         } catch {
             status = nil
             self.error = error.localizedDescription
+            isOff = Self.flockIsStopped
         }
     }
 
@@ -142,6 +160,7 @@ final class AppModel {
         let previous = status
         status = new
         error = nil
+        isOff = false
         worktreeNotifier.check(previous: previous, new: new)
         updater.channel = new.channel
         Task { await settings.refreshIfVisible() }
@@ -219,8 +238,15 @@ final class AppModel {
         await run("start")
     }
 
-    /// Runs `flock stop`: the daemon and everything it runs stop until `start`.
+    /// Runs `flock stop`: the daemon and everything it runs stop until `start`, also over a login.
     func stop() async {
+        await run("stop")
+    }
+
+    /// Quitting Flock stops the daemon and everything it runs, as the switch does. Not before the
+    /// setup, when there is nothing to stop.
+    func stopForQuit() async {
+        guard !needsSetup, FileManager.default.fileExists(atPath: FlockPaths.flockBinary.path) else { return }
         await run("stop")
     }
 

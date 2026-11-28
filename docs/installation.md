@@ -62,7 +62,7 @@ The setup:
 - tells systemd-resolved to send `*.test` lookups to Flock's DNS server,
 - adds Flock's certificate authority to the system's trust store, to Firefox through a policy, and to the certificate databases of Chrome and other Chromium browsers.
 
-Flock also puts an icon in the top bar with its status, your sites, mail, dumps and logs. KDE shows it on its own, and GNOME with the AppIndicator extension, which Ubuntu includes. On Fedora's GNOME, install **AppIndicator and KStatusNotifierItem Support** to get it. Without the icon, Flock is a regular window that quits when you close it, and the daemon keeps running.
+Flock also puts an icon in the top bar with its status, your sites, mail, dumps and logs. KDE shows it on its own, and GNOME with the AppIndicator extension, which Ubuntu includes. On Fedora's GNOME, install **AppIndicator and KStatusNotifierItem Support** to get it. Without the icon, Flock is a regular window that quits when you close it, and Flock keeps running.
 
 ## Checking the installation
 
@@ -98,7 +98,9 @@ Stop that program and run `flock restart`.
 
 ## Stopping Flock
 
-Quitting the menu bar or tray app leaves Flock running, so your sites keep working. To stop Flock and everything it runs, for example to free memory, or ports 80 and 443 for another local environment:
+Quitting Flock stops it: **Quit Flock** in the panel or in the icon's menu stops your sites, the databases and everything else Flock runs, and frees its ports, for example 80 and 443 for another local environment. Starting Flock again starts them, with the services that were on before. Logging out or shutting down the computer doesn't stop Flock that way: it is on again when you are back.
+
+To stop Flock without quitting it:
 
 :::app
 Switch off the switch at the top of the Flock panel, and switch it on to start Flock again. On Windows, **Stop Flock** and **Start Flock** are also in the tray icon's right-click menu. On Linux, the switch is at the top of the Flock window's sidebar, and **Stop Flock** and **Start Flock** are in the menu of Flock's icon in the top bar.
@@ -108,4 +110,6 @@ Switch off the switch at the top of the Flock panel, and switch it on to start F
 Run `flock stop`, and `flock start` to start Flock again.
 :::
 
-Flock starts again at your next login on macOS and Windows, and when the computer starts on Linux.
+A stopped Flock stays stopped, also after a login or a restart of the computer, until you start it again or open the Flock app. Flock's icon shows its state with a dot: none while it runs, orange when something needs attention, grey while it is stopped, and red when it should run and doesn't.
+
+On Linux without Flock's icon in the top bar, closing the window quits the app only, and Flock keeps running.

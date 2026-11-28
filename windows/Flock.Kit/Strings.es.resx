@@ -204,6 +204,9 @@ Encontrarás los detalles en %LocalAppData%\Flock\tray.log.</value>
     <data name="App_OutcomeUnknown" xml:space="preserve">
         <value>La conexión falló. Es posible que el cambio se haya completado; actualiza su estado antes de volver a intentarlo.</value>
     </data>
+    <data name="App_Stopped" xml:space="preserve">
+        <value>Flock está detenido</value>
+    </data>
     <data name="App_Timeout" xml:space="preserve">
         <value>Flock no respondió a {0} {1} a tiempo</value>
     </data>
@@ -921,6 +924,9 @@ Encontrarás los detalles en %LocalAppData%\Flock\tray.log.</value>
     <data name="Menu_Status_Running" xml:space="preserve">
         <value>En ejecución</value>
     </data>
+    <data name="Menu_Status_Stopped" xml:space="preserve">
+        <value>Detenido</value>
+    </data>
     <data name="Menu_Status_Updating" xml:space="preserve">
         <value>Actualizando…</value>
     </data>
@@ -1393,7 +1399,7 @@ Encontrarás los detalles en %LocalAppData%\Flock\tray.log.</value>
         <value>Se canceló el guardado de las preferencias.</value>
     </data>
     <data name="Settings_StartDaemonToChange" xml:space="preserve">
-        <value>Inicia el demonio para cambiar su configuración.</value>
+        <value>Inicia Flock para cambiar su configuración.</value>
     </data>
     <data name="Settings_WindowTitle" xml:space="preserve">
         <value>Configuración de Flock</value>
