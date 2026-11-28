@@ -182,11 +182,21 @@ func (c *Config) worktreeSites(byName map[string]Site) {
 			if slug == "" {
 				continue
 			}
-			label := slug
-			for n := 2; ; n++ {
-				if _, taken := byName[label+"."+parent.Name]; !taken {
-					break
+			// Taken by another worktree of the site, or by a site linked as that domain.
+			taken := func(label string) bool {
+				if _, ok := byName[label+"."+parent.Name]; ok {
+					return true
 				}
+				host := label + "." + c.Domain(parent)
+				for _, s := range byName {
+					if c.Domain(s) == host {
+						return true
+					}
+				}
+				return false
+			}
+			label := slug
+			for n := 2; taken(label); n++ {
 				label = fmt.Sprintf("%s-%d", slug, n)
 			}
 			name := label + "." + parent.Name
