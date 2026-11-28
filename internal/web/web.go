@@ -6,6 +6,7 @@
 package web
 
 import (
+	"cmp"
 	"crypto/tls"
 	_ "embed"
 	"errors"
@@ -27,6 +28,7 @@ import (
 
 // Site is one served application.
 type Site struct {
+	Name    string   // the site's name; empty: the name the domain gives (see siteName)
 	Domain  string   // e.g. watchtower.test
 	Aliases []string // other names served like Domain, e.g. watchtower-2.test
 	Root    string   // document root, e.g. <path>/public
@@ -42,14 +44,20 @@ type Site struct {
 	// of a proxied name (config.Proxy: "http://127.0.0.1:3000", no Root). When set, requests go there
 	// instead of to FPM; those that ask for Xdebug still go to DebugFPM.
 	Proxy string
+	// Node is set on a Node.js site: its name, which every request passes to Config.Wake first
+	// (starting its dev server, at Proxy, when it isn't running).
+	Node string
+	// Reverb is the loopback address of the site's Laravel Reverb server, which gets the site's
+	// WebSocket connections and broadcasts (see reverbRequest).
+	Reverb string
 	// CertFile and KeyFile (from certs.SiteCert, covering Domain and *.Domain) are set when the site
 	// is secured. Deeper subdomains and aliases get certificates from Config.Issue.
 	CertFile string
 	KeyFile  string
 }
 
-// proxied reports whether the site is a proxied name (config.Proxy) rather than a PHP site.
-func (s Site) proxied() bool { return s.Root == "" && s.Proxy != "" }
+// proxied reports whether the site is a proxied name (config.Proxy) rather than a site.
+func (s Site) proxied() bool { return s.Root == "" && s.Proxy != "" && s.Node == "" }
 
 // Waiting is a linked site that can't be served because its PHP isn't installed: its names get
 // Flock's page saying so (and offering the install) instead of the "not linked" page.
@@ -102,6 +110,8 @@ type Config struct {
 	// TLD limits the names HTTPS answers for; Issue makes a certificate for one of them.
 	TLD   string
 	Issue func(name string) (*tls.Certificate, error)
+	// Wake is told of the requests to Node.js sites (see Site.Node).
+	Wake WakeFunc
 }
 
 // hosts are the names one of a site's names (its domain or an alias) answers to: the name itself
@@ -164,9 +174,10 @@ func Caddyfile(cfg Config) string {
 			fmt.Fprintf(&b, "\n%s {\n\timport flock_site\n%s%s}\n", addresses("http", hosts, cfg), app(s), upstreamDown(s, cfg))
 			// Over HTTPS, a site that isn't secured names itself, so the page asks to secure it rather than link it.
 			// A proxy says so too: the apps can't secure one yet, so the page offers only the command.
-			vars := fmt.Sprintf("\tvars flock_site %s\n", quote(siteName(s.Domain, cfg.TLD)))
+			name := quote(cmp.Or(s.Name, siteName(s.Domain, cfg.TLD)))
+			vars := fmt.Sprintf("\tvars flock_site %s\n", name)
 			if s.proxied() {
-				vars = fmt.Sprintf("\tvars {\n\t\tflock_site %s\n\t\tflock_proxy \"1\"\n\t}\n", quote(siteName(s.Domain, cfg.TLD)))
+				vars = fmt.Sprintf("\tvars {\n\t\tflock_site %s\n\t\tflock_proxy \"1\"\n\t}\n", name)
 			}
 			fmt.Fprintf(&b, "\n%s {\n\timport flock_site\n%s%s%s}\n", addresses("https", hosts, cfg), tlsBlock, vars, unlinked(cfg))
 		}
@@ -247,6 +258,14 @@ func unlinked(cfg Config) string {
 // of the upstream's own (reverse_proxy passes those through, whatever their status). PHP sites
 // served by FrankenPHP proxy too, but keep Caddy's plain 502.
 func upstreamDown(s Site, cfg Config) string {
+	if s.Node != "" {
+		// A Node.js site's dev server is starting (flock_wake sets its state and problem).
+		return fmt.Sprintf("\thandle_errors 502 {\n\t\tvars flock_node_site %s\n"+
+			// The state in X-Flock-Page, so the waiting page reloads once it changes (to say why it failed).
+			"\t\troot * %s\n\t\trewrite * /unlinked.html\n\t\theader Cache-Control no-store\n\t\theader X-Flock-Page node-{http.vars.flock_node_state}\n"+
+			"\t\ttemplates\n\t\tfile_server {\n\t\t\tstatus 503\n\t\t}\n\t}\n",
+			quote(s.Node), quote(pagesDir(cfg)))
+	}
 	if !s.proxied() {
 		return ""
 	}
@@ -261,14 +280,31 @@ func upstreamDown(s Site, cfg Config) string {
 const xdebugRequest = `{cookie.XDEBUG_SESSION} != "" || {cookie.XDEBUG_TRIGGER} != "" || ` +
 	`{query.XDEBUG_SESSION} != "" || {query.XDEBUG_SESSION_START} != "" || {query.XDEBUG_TRIGGER} != ""`
 
+// reverbRequest matches the Pusher protocol's requests on /app/* and /apps/*: WebSocket connections
+// (Upgrade: websocket; ?protocol=…&client=…, which pusher-js always sends, also covers WebSockets
+// over HTTP/2, which have no Upgrade header) and the signed HTTP API Laravel broadcasts through.
+// Other requests there stay the app's, e.g. a panel at /app, even with a ?protocol= filter of its
+// own or another upgrade (h2c).
+const reverbRequest = `{http.request.header.Upgrade}.matches("(?i)^websocket$") || ({query.protocol} != "" && {query.client} != "") || {query.auth_signature} != ""`
+
 func app(s Site) string {
 	if strings.TrimSpace(s.Handlers) == "" {
-		return root(s, "\t") + dispatch(s, "\t")
+		return root(s, "\t") + reverb(s, "\t") + dispatch(s, "\t")
 	}
 
 	// A route keeps the written order, so the custom handlers run before the Xdebug/default handle
 	// pair. The remote abort still runs first: it is ordered before every directive, route too.
-	return "\troute {\n" + root(s, "\t\t") + handlers(s.Handlers, "\t\t") + dispatch(s, "\t\t") + "\t}\n"
+	return "\troute {\n" + root(s, "\t\t") + reverb(s, "\t\t") + handlers(s.Handlers, "\t\t") + dispatch(s, "\t\t") + "\t}\n"
+}
+
+// reverb sends the site's Reverb requests (see reverbRequest) to its Reverb server, ahead of the
+// site's other handlers.
+func reverb(s Site, indent string) string {
+	if s.Reverb == "" {
+		return ""
+	}
+	return fmt.Sprintf("%[1]s@reverb {\n%[1]s\tpath /app/* /apps/*\n%[1]s\texpression `%[2]s`\n%[1]s}\n%[1]shandle @reverb {\n%[3]s%[1]s}\n",
+		indent, reverbRequest, proxy(s.Reverb, indent+"\t"))
 }
 
 func root(s Site, indent string) string {
@@ -282,6 +318,9 @@ func dispatch(s Site, indent string) string {
 	serve := func(indent string) string { return php(s.FPM, indent) }
 	if s.Proxy != "" {
 		serve = func(indent string) string { return proxy(s.Proxy, indent) }
+	}
+	if s.Node != "" {
+		return fmt.Sprintf("%sflock_wake %s\n", indent, quote(s.Node)) + proxy(s.Proxy, indent)
 	}
 	switch {
 	case len(s.DebugFPM) == 0:
@@ -357,9 +396,9 @@ func CheckHandlers(s Site, name string) error {
 	return nil
 }
 
-// proxy sends every request to a FrankenPHP process, which serves the static files too, or to a
-// proxied name's server. The Host header passes unchanged, so the app sees its own domain, and
-// WebSocket upgrades (a dev server's hot reload) pass through.
+// proxy sends requests to a site's own process (FrankenPHP, which serves the static files too, or
+// Reverb) or to a proxied name's server. The Host header passes unchanged, so the app sees its own
+// domain, and WebSocket upgrades (a dev server's hot reload, Reverb's connections) pass through.
 func proxy(upstream, indent string) string {
 	// Caddy sends an HTTPS upstream its own host:port as the Host header; keep the request's instead.
 	if strings.HasPrefix(upstream, "https://") {
@@ -453,6 +492,9 @@ func Apply(cfg Config) error {
 		return err
 	}
 	previous := currentCerts.Swap(source)
+	if cfg.Wake != nil {
+		currentWake.Store(&cfg.Wake)
+	}
 	if err := caddy.Load(json, true); err != nil {
 		currentCerts.Store(previous)
 		return err

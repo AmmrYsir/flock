@@ -38,7 +38,7 @@ type Config struct {
 	Channel string   `json:"channel,omitempty"`
 	Parked  []string `json:"parked"`
 	Sites   []Site   `json:"sites"`
-	// Proxies are names served by a server of their own, e.g. a Node.js dev server (see Proxy).
+	// Proxies are names served by a server of their own, e.g. a dashboard or a Docker container (see Proxy).
 	Proxies []Proxy `json:"proxies,omitempty"`
 
 	// Worktrees are the git worktrees Flock sets up (see package worktree). WorktreesSince is when
@@ -115,10 +115,16 @@ func (s *Services) SetRunning(id string, on bool) {
 	}
 }
 
-// Site is a directory served as <name>.<tld> and its subdomains (up to MaxDepth levels).
+// Site is a directory served as <name>.<tld>, or as its own Domain, and its subdomains (up to MaxDepth levels).
 type Site struct {
-	Name    string `json:"name"`
-	Path    string `json:"path"`
+	Name string `json:"name"`
+	Path string `json:"path"`
+	// Domain is the domain the site is served as when it isn't <name>.<tld>, e.g.
+	// "filament.ui-playground.test" for the site filament-ui-playground (see SetDomain).
+	Domain string `json:"domain,omitempty"`
+	// Type is what the site is: TypePHP or TypeNode. Sites stored before types existed have none,
+	// which means TypePHP (see Kind); Load fills it in, so they're saved with it.
+	Type    string `json:"type,omitempty"`
 	PHP     string `json:"php,omitempty"`  // "8.5"; empty means Config.DefaultPHP
 	Node    string `json:"node,omitempty"` // major, e.g. "22"; empty means Config.DefaultNode
 	Secured bool   `json:"secured"`
@@ -145,6 +151,10 @@ type Site struct {
 	// It is kept while the site runs on FastCGI, for switching back.
 	Worker string `json:"worker,omitempty"`
 	Port   int    `json:"port,omitempty"` // FrankenPHP's loopback port, assigned by SetServer
+	// Reverb runs the app's Laravel Reverb server on ReverbPort, and the web server sends the site's
+	// WebSocket and broadcast requests there. The port is kept while Reverb is off.
+	Reverb     bool `json:"reverb,omitempty"`
+	ReverbPort int  `json:"reverb_port,omitempty"`
 }
 
 // Servers and worker modes of a site (see Site.Server and Site.Worker).
@@ -154,20 +164,27 @@ const (
 	WorkerOctane     = "octane"
 )
 
-// FirstSitePort is where the loopback ports of FrankenPHP sites start.
+// FirstSitePort is where the loopback ports of sites' FrankenPHP and Reverb processes start.
 const FirstSitePort = 21000
 
 // SitePortID is how UsedPorts names the port of a FrankenPHP site: "frankenphp-<site>", which is
 // also the name of its process and log.
 func SitePortID(site string) string { return "frankenphp-" + site }
 
+// ReverbPortID is how UsedPorts names the port of a site's Reverb server: "reverb-<site>", which
+// is also the name of its process and log.
+func ReverbPortID(site string) string { return "reverb-" + site }
+
 // FrankenPHP reports whether the site runs on FrankenPHP.
-func (s Site) FrankenPHP() bool { return s.Server == ServerFrankenPHP }
+func (s Site) FrankenPHP() bool { return s.Kind() == TypePHP && s.Server == ServerFrankenPHP }
 
 // SetServer switches site to server (ServerFastCGI, "" or ServerFrankenPHP) with worker ("" or
 // WorkerOctane), giving it a loopback port for FrankenPHP the first time. The site becomes linked
 // so the setting can be stored; the caller saves it with Upsert.
 func (c *Config) SetServer(site *Site, server, worker string) error {
+	if site.Kind() != TypePHP {
+		return fmt.Errorf("%s is a %s site: only PHP sites run on PHP-FPM or FrankenPHP", site.Name, TypeName(site.Kind()))
+	}
 	switch server {
 	case ServerFastCGI, "":
 		server = ""
@@ -179,31 +196,44 @@ func (c *Config) SetServer(site *Site, server, worker string) error {
 		return fmt.Errorf("unknown worker mode %q (octane, or empty for classic)", worker)
 	}
 	site.Server, site.Worker, site.Parked = server, worker, false
-	if server == ServerFrankenPHP && (site.Port == 0 || c.portTaken(site.Port, site.Name)) {
-		site.Port = c.nextSitePort(site.Name)
+	if server == ServerFrankenPHP {
+		reverb := 0
+		if site.Reverb {
+			reverb = site.ReverbPort
+		}
+		site.Port = c.sitePort(site.Port, SitePortID(site.Name), reverb)
 	}
 	return nil
 }
 
-// portTaken reports whether a service or another site uses port.
-func (c *Config) portTaken(port int, site string) bool {
-	if _, used := c.UsedPorts("")[port]; used {
-		for _, s := range c.Sites {
-			if s.Name == site && s.Port == port && s.FrankenPHP() {
-				return false
-			}
+// SetReverb turns the site's Reverb server on or off, giving it a loopback port the first time.
+// The site becomes linked so the setting can be stored; the caller saves it with Upsert.
+func (c *Config) SetReverb(site *Site, on bool) {
+	site.Reverb, site.Parked = on, false
+	if on {
+		frankenphp := 0
+		if site.FrankenPHP() {
+			frankenphp = site.Port
 		}
-		return true
+		site.ReverbPort = c.sitePort(site.ReverbPort, ReverbPortID(site.Name), frankenphp)
 	}
-	return false
 }
 
-func (c *Config) nextSitePort(site string) int {
-	port := FirstSitePort
-	for c.portTaken(port, site) {
-		port++
+// sitePort keeps port for the process id when nothing else uses it, or finds the first free one.
+// sibling is the site's other process's port, which may not be saved yet.
+func (c *Config) sitePort(port int, id string, sibling int) int {
+	if port != 0 && port != sibling && !c.portTaken(port, id) {
+		return port
+	}
+	for port = FirstSitePort; port == sibling || c.portTaken(port, id); port++ {
 	}
 	return port
+}
+
+// portTaken reports whether a service or a process other than id uses port.
+func (c *Config) portTaken(port int, id string) bool {
+	other, used := c.UsedPorts("")[port]
+	return used && other != id
 }
 
 // Default returns the config used when none exists yet. It has no default PHP and Node.js: the
@@ -236,6 +266,9 @@ func Load(root string) (*Config, error) {
 	if err := json.Unmarshal(data, cfg); err != nil {
 		return nil, fmt.Errorf("parse %s: %w", file(root), err)
 	}
+	for i := range cfg.Sites {
+		cfg.Sites[i].Type = cfg.Sites[i].Kind()
+	}
 
 	return cfg, nil
 }
@@ -258,6 +291,9 @@ func (c *Config) UsedPorts(except string) map[int]string {
 	for _, s := range c.Sites {
 		if s.FrankenPHP() && s.Port != 0 {
 			used[s.Port] = SitePortID(s.Name)
+		}
+		if s.Reverb && s.ReverbPort != 0 {
+			used[s.ReverbPort] = ReverbPortID(s.Name)
 		}
 	}
 	return used
@@ -284,6 +320,9 @@ func (c *Config) Save(root string) error {
 
 // Domain is the primary hostname of a site.
 func (c *Config) Domain(s Site) string {
+	if s.Domain != "" {
+		return s.Domain
+	}
 	return s.Name + "." + c.TLD
 }
 
@@ -323,7 +362,8 @@ func (c *Config) AllSites() []Site {
 			if _, proxied := c.FindProxy(name); proxied {
 				continue
 			}
-			byName[name] = Site{Name: name, Path: filepath.Join(dir, e.Name()), Parked: true}
+			path := filepath.Join(dir, e.Name())
+			byName[name] = Site{Name: name, Path: path, Type: DetectType(path), Parked: true}
 		}
 	}
 
@@ -378,11 +418,19 @@ func siteForDir(sites []Site, dir string, pathOf func(Site) string) (Site, bool)
 	return best, found
 }
 
-// Upsert adds or replaces a linked site by name. A worktree has no settings of its own to store:
-// it follows its parent site.
+// Upsert adds or replaces a linked site by name. A site without a type gets the one its folder
+// suggests (see DetectType). A worktree has no settings of its own to store: it follows its
+// parent site.
 func (c *Config) Upsert(site Site) error {
 	if site.IsWorktree() {
 		return fmt.Errorf("%s is a git worktree of %s and uses its settings — change them on %s", site.Name, site.Parent, site.Parent)
+	}
+	switch site.Type {
+	case "":
+		site.Type = DetectType(site.Path)
+	case TypePHP, TypeNode:
+	default:
+		return fmt.Errorf("unknown site type %q (php or node)", site.Type)
 	}
 	if _, ok := c.FindProxy(site.Name); ok {
 		return fmt.Errorf("%s is a proxy's name — remove it with `flock unproxy %s` first, or choose another name", site.Name, site.Name)

@@ -14,7 +14,8 @@
   <a href="https://flockphp.com">Website</a> ·
   <a href="https://flockphp.com/docs/quick-start">Documentation</a> ·
   <a href="https://flockphp.com/download">Download</a> ·
-  <a href="https://flockphp.com/compare">Compare</a>
+  <a href="https://flockphp.com/compare">Compare</a> ·
+  <a href="https://discord.flockphp.com">Discord</a>
 </p>
 
 <p align="center">
@@ -82,7 +83,7 @@ Download the installer for your system from [flockphp.com/download](https://floc
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
-| System | macOS 15 Sequoia or newer, Apple silicon | Windows 10 (2004) or 11, x64 | Ubuntu 24.04 or newer or current Fedora, x64 or arm64; Arch Linux, x64 |
+| System | macOS 15 Sequoia or newer, Apple Silicon | Windows 10 (2004) or 11, x64 | Ubuntu 24.04 or newer or current Fedora, x64 or arm64; Arch Linux, x64 |
 | Installer | `Flock-<version>-macOS.dmg` | `Flock-Setup-<version>-x64.exe` | `.deb` or `.rpm` package, or `flockphp-bin` from the AUR |
 | App | Menu bar | Notification area (tray) | Window and top bar icon |
 
@@ -144,7 +145,11 @@ The Windows app is described in [windows/README.md](windows/README.md). On Linux
 
 ## Contributing
 
-Bug reports and ideas are welcome in [Issues](https://github.com/flock-php/flock/issues), questions in [Discussions](https://github.com/flock-php/flock/discussions). Pull requests start with an approved issue and go to the `main` branch; see [CONTRIBUTING.md](CONTRIBUTING.md) for how it works.
+Bug reports and ideas are welcome in [Issues](https://github.com/flock-php/flock/issues). For questions or a chat, join us on [Discord](https://discord.flockphp.com) or use [Discussions](https://github.com/flock-php/flock/discussions). Pull requests start with an approved issue and go to the `main` branch; see [CONTRIBUTING.md](CONTRIBUTING.md) for how it works.
+
+## Support Flock
+
+Flock is free and open source, forever. If it saves you time, [sponsoring Flock](https://github.com/sponsors/flock-php) helps keep it maintained, and a ⭐ on GitHub helps others find it.
 
 ## Developed by Guava
 
@@ -160,6 +165,20 @@ Flock is built and maintained by **[Guava](https://guava.cz/en)**, a small softw
 We also maintain open-source packages for the Laravel and Filament community, such as [Calendar](https://github.com/GuavaCZ/calendar), [Knowledge Base](https://github.com/GuavaCZ/filament-knowledge-base) and [Icon Picker](https://github.com/GuavaCZ/filament-icon-picker). See them all on [GitHub](https://github.com/GuavaCZ).
 
 Need something built? [Get in touch](https://guava.cz/en).
+
+<div align="center">
+  <h2>Sponsors</h2>
+  <br />
+  <a href="https://coderabbit.link/flock">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset=".github/art/sponsors/coderabbit-dark.svg" />
+      <source media="(prefers-color-scheme: light)" srcset=".github/art/sponsors/coderabbit-light.svg" />
+      <img src=".github/art/sponsors/coderabbit-light.svg" alt="CodeRabbit" width="360" />
+    </picture>
+  </a>
+  <br />
+  <p>Code reviews powered by CodeRabbit</p>
+</div>
 
 ## Credits
 

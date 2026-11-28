@@ -59,7 +59,7 @@ type Status struct {
 	Defaults *DefaultsStatus `json:"defaults,omitempty"`
 }
 
-// ProxyStatus is a name served by a server of its own, e.g. a Node.js dev server (see config.Proxy).
+// ProxyStatus is a name served by a server of its own, e.g. a dashboard or a Docker container (see config.Proxy).
 type ProxyStatus struct {
 	Name     string `json:"name"`
 	Domain   string `json:"domain"`
@@ -71,6 +71,38 @@ type ProxyStatus struct {
 	// machine: "Node.js 22.23.4" (one of Flock's versions), "Node.js", or the program's name.
 	Running bool   `json:"running"`
 	Server  string `json:"server,omitempty"`
+	// Command is set when Flock starts and stops the proxy's server (see config.Proxy.Command).
+	Command *ProxyCommand `json:"command,omitempty"`
+}
+
+// ProxyCommand is the command that starts a proxy's server, and how that went.
+type ProxyCommand struct {
+	Command     string `json:"command"`
+	Dir         string `json:"dir"`
+	StopCommand string `json:"stop_command,omitempty"` // set when the command starts the server in the background
+	State       string `json:"state"`                  // ProxyStopped, ProxyStarting, ProxyRunning, ProxyStopping or ProxyFailed
+	Problem     string `json:"problem,omitempty"`      // why it failed, or why it's still starting
+	Log         string `json:"log"`                    // name for /v1/logs/services/{name}: the commands' output
+}
+
+// States of a ProxyCommand. Stopped is also a proxy whose server Flock didn't start, even when
+// something answers at its upstream (see ProxyStatus.Running).
+const (
+	ProxyStopped  = "stopped"
+	ProxyStarting = "starting"
+	ProxyRunning  = "running"
+	ProxyStopping = "stopping"
+	ProxyFailed   = "failed"
+)
+
+// ProxyChange is a POST /v1/proxies or PATCH /v1/proxies/{name} body; nil fields stay as they are.
+// An empty Command removes the command, its folder and its stop command.
+type ProxyChange struct {
+	Upstream    *string `json:"upstream,omitempty"`
+	Secured     *bool   `json:"secured,omitempty"`
+	Command     *string `json:"command,omitempty"`
+	Dir         *string `json:"dir,omitempty"`
+	StopCommand *string `json:"stop_command,omitempty"`
 }
 
 // DefaultsStatus is the first run's install of the default PHP and Node.js.
@@ -164,6 +196,14 @@ type SiteStatus struct {
 	// FrankenPHP is the state of the site's FrankenPHP process, when Server is "frankenphp". Until
 	// it runs, the site is served through FastCGI.
 	FrankenPHP *SiteFrankenPHP `json:"frankenphp,omitempty"`
+	// Reverb is the state of the site's Laravel Reverb server, when it's turned on. ReverbAvailable
+	// is set when the project has Laravel Reverb installed, so it can be turned on.
+	Reverb          *SiteReverb `json:"reverb,omitempty"`
+	ReverbAvailable bool        `json:"reverb_available"`
+	// Type is what the site is: "php" or "node" (see config.Site.Type). A Node.js site has
+	// NodeServer instead of the PHP settings (PHP, Root, Server, FrankenPHP, Reverb).
+	Type       string          `json:"type"`
+	NodeServer *SiteNodeServer `json:"node_server,omitempty"`
 	// Boost is whether the project uses Laravel Boost and has Flock's guideline (see package boost):
 	// "" (no Boost), "missing", "current", "outdated" or "custom".
 	Boost string `json:"boost,omitempty"`
@@ -179,6 +219,24 @@ const (
 	FrankenPHPUnavailable = "unavailable" // no build for this platform or PHP version; see Problem
 )
 
+// SiteNodeServer is the dev server of a Node.js site. Flock starts it on the site's first request.
+type SiteNodeServer struct {
+	State   string `json:"state"` // NodeSleeping, NodeStarting, NodeRunning or NodeFailed
+	Port    int    `json:"port"`  // the loopback port it gets (PORT and --port), "localhost" for both IPv4 and IPv6
+	Command string `json:"command"`
+	Problem string `json:"problem,omitempty"` // why it failed or can't start
+	Log     string `json:"log"`               // name for /v1/logs/services/{name}: its output
+}
+
+// States of a SiteNodeServer: not running until a request comes, starting (it runs but doesn't
+// answer yet), running, or exited (it's started again after a while).
+const (
+	NodeSleeping = "sleeping"
+	NodeStarting = "starting"
+	NodeRunning  = "running"
+	NodeFailed   = "failed"
+)
+
 // SiteFrankenPHP is a site's FrankenPHP process.
 type SiteFrankenPHP struct {
 	State      string  `json:"state"`
@@ -188,6 +246,22 @@ type SiteFrankenPHP struct {
 	Progress   float64 `json:"progress"`              // while installing: 0..1, or -1 when unknown
 	Problem    string  `json:"problem,omitempty"`
 	Log        string  `json:"log"` // name for /v1/logs/services/{name}
+}
+
+// Reverb states of a site.
+const (
+	ReverbRunning     = "running"
+	ReverbFailed      = "failed"      // see Problem
+	ReverbUnavailable = "unavailable" // the project has no Laravel Reverb; see Problem
+)
+
+// SiteReverb is a site's Laravel Reverb server.
+type SiteReverb struct {
+	State   string   `json:"state"`
+	Port    int      `json:"port"`          // loopback port the web server proxies to
+	Env     []string `json:"env,omitempty"` // the app's .env lines for reaching it through the web server
+	Problem string   `json:"problem,omitempty"`
+	Log     string   `json:"log"` // name for /v1/logs/services/{name}
 }
 
 // SiteDomain is one of a site's extra domains.
@@ -247,8 +321,15 @@ type Backend interface {
 	FrankenPHP() *frankenphp.Manager
 	// Binaries is the package manifest of the configured channel (nil when there is none).
 	Binaries() *binaries.Catalog
-	// RestartSite restarts a FrankenPHP site's process, e.g. so Octane's workers load changed code.
+	// RestartSite restarts a FrankenPHP site's process or a Node.js site's dev server, e.g. so it
+	// loads changed code; RestartReverb does the same for a site's Reverb server.
 	RestartSite(name string) error
+	RestartReverb(name string) error
+	// StopSite puts a Node.js site's dev server to sleep until the site's next request.
+	StopSite(name string) error
+	// StartProxy and StopProxy run a proxy's command and stop its server (see config.Proxy.Command).
+	StartProxy(name string) error
+	StopProxy(name string) error
 	// Shares runs the sites' tunnels (nil when unavailable); StartShare starts one after checking
 	// that the site can be shared, with the app's debug mode on for visitors when debug is set.
 	Shares() *share.Manager
@@ -368,10 +449,11 @@ func (c *Client) Status(ctx context.Context) (Status, error) {
 	return status, err
 }
 
-// Reload asks the daemon to apply config.json and returns the resulting status.
+// Reload asks the daemon to apply config.json and returns the resulting status. It may start a
+// site's FrankenPHP or Reverb and wait for it (Octane up to 20 s), so it gets UpdateSite's minute.
 func (c *Client) Reload(ctx context.Context) (Status, error) {
 	var status Status
-	err := c.do(ctx, http.MethodPost, "/v1/reload", &status)
+	err := c.timeout(time.Minute).do(ctx, http.MethodPost, "/v1/reload", &status)
 
 	return status, err
 }
