@@ -1,4 +1,5 @@
 using System.Globalization;
+using Flock.Kit;
 using Microsoft.UI;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
@@ -54,6 +55,20 @@ internal static class Ui
     public static T Resource<T>(string key) => (T)Application.Current.Resources[key];
 
     public static Brush Brush(string key) => Resource<Brush>(key);
+
+    /// <summary>Uses the flyout palette without depending on an acrylic backdrop behind a constrained popup.</summary>
+    public static Style OpaqueMenuPresenterStyle()
+    {
+        var background = Brush("AcrylicBackgroundFillColorDefaultBrush");
+        return new Style(typeof(MenuFlyoutPresenter))
+        {
+            Setters =
+            {
+                new Setter(Control.BackgroundProperty,
+                    background is AcrylicBrush acrylic ? new SolidColorBrush(acrylic.FallbackColor) : background),
+            },
+        };
+    }
 
     public static Brush SecondaryText => Brush("TextFillColorSecondaryBrush");
     public static Brush TertiaryText => Brush("TextFillColorTertiaryBrush");
@@ -251,6 +266,21 @@ internal static class Ui
         VerticalAlignment = VerticalAlignment.Center,
     };
 
+    /// <summary>A server's state: green running, amber on its way, red failed, gray stopped.</summary>
+    public static Ellipse StateDot(Tone tone) => new()
+    {
+        Width = 8,
+        Height = 8,
+        Fill = tone switch
+        {
+            Tone.Success => Success,
+            Tone.Caution => Caution,
+            Tone.Critical => Critical,
+            _ => Brush("ControlStrongFillColorDisabledBrush"),
+        },
+        VerticalAlignment = VerticalAlignment.Center,
+    };
+
     public enum Tone { Accent, Neutral, Caution, Critical, Success }
 
     /// <summary>A small capsule label such as "Default".</summary>
@@ -294,7 +324,7 @@ internal static class Ui
         });
         if (text.Length > 0)
         {
-            var copy = IconButton(GlyphCopy, "Copy", () => Copy(text));
+            var copy = IconButton(GlyphCopy, Strings.Common_Copy, () => Copy(text));
             copy.HorizontalAlignment = HorizontalAlignment.Right;
             copy.VerticalAlignment = VerticalAlignment.Top;
             copy.Margin = new Thickness(0, 2, 2, 0);
@@ -366,6 +396,23 @@ internal static class Ui
     /// default). A destructive action's button is red, like the macOS app's destructive role. An
     /// extra control (such as an "Also delete…" check box) goes under the consequence.
     /// </summary>
+    /// <summary>
+    ///     Makes a dialog form's scroll area as tall as the window leaves it (its title and buttons
+    ///     aside), so the form stays usable in the smallest window: it scrolls instead of running
+    ///     under the buttons. Follows the window's size while the dialog is open.
+    /// </summary>
+    public static void FitDialog(XamlRoot root, ScrollViewer scroller)
+    {
+        // The dialog's title, buttons and margins.
+        const double chrome = 230;
+        // Room for the scrollbar, so it doesn't cover the fields.
+        scroller.Padding = new Thickness(0, 0, 16, 0);
+        void Fit(XamlRoot sender, XamlRootChangedEventArgs args) => scroller.MaxHeight = Math.Max(120, sender.Size.Height - chrome);
+        Fit(root, null!);
+        root.Changed += Fit;
+        scroller.Unloaded += (_, _) => root.Changed -= Fit;
+    }
+
     public static async Task<bool> Confirm(XamlRoot root, string question, string details, string action, bool destructive = false, UIElement? extra = null)
     {
         UIElement content = new TextBlock { Text = details, TextWrapping = TextWrapping.Wrap };
@@ -378,24 +425,32 @@ internal static class Ui
             Title = question,
             Content = content,
             PrimaryButtonText = action,
-            CloseButtonText = "Cancel",
+            CloseButtonText = Strings.Common_Cancel,
             DefaultButton = ContentDialogButton.Close,
             XamlRoot = root,
         };
         if (destructive)
         {
-            // The accent button style, recolored through the resources its template looks up (the
-            // same red in both themes, so white text stays readable).
-            dialog.PrimaryButtonStyle = Resource<Style>("AccentButtonStyle");
-            var white = new SolidColorBrush(Colors.White);
-            foreach (var (state, red) in new[] { ("", Rgb(196, 43, 28)), ("PointerOver", Rgb(178, 38, 25)), ("Pressed", Rgb(160, 34, 22)) })
-            {
-                dialog.Resources["AccentButtonBackground" + state] = new SolidColorBrush(red);
-                dialog.Resources["AccentButtonBorderBrush" + state] = new SolidColorBrush(red);
-                dialog.Resources["AccentButtonForeground" + state] = white;
-            }
+            Destructive(dialog);
         }
         return await dialog.ShowAsync() == ContentDialogResult.Primary;
+    }
+
+    /// <summary>Makes a dialog's primary button red, for an action that removes something.</summary>
+    public static void Destructive(ContentDialog dialog)
+    {
+        // The accent button style, recolored through the resources its template looks up (the
+        // same red in both themes, so white text stays readable). A default button takes the
+        // accent style too and would turn red with it, so the dialog has none.
+        dialog.DefaultButton = ContentDialogButton.None;
+        dialog.PrimaryButtonStyle = Resource<Style>("AccentButtonStyle");
+        var white = new SolidColorBrush(Colors.White);
+        foreach (var (state, red) in new[] { ("", Rgb(196, 43, 28)), ("PointerOver", Rgb(178, 38, 25)), ("Pressed", Rgb(160, 34, 22)) })
+        {
+            dialog.Resources["AccentButtonBackground" + state] = new SolidColorBrush(red);
+            dialog.Resources["AccentButtonBorderBrush" + state] = new SolidColorBrush(red);
+            dialog.Resources["AccentButtonForeground" + state] = white;
+        }
     }
 
     /// <summary>Tells the user something that needs no decision: a title, a sentence and OK.</summary>
@@ -405,7 +460,7 @@ internal static class Ui
         {
             Title = title,
             Content = new TextBlock { Text = details, TextWrapping = TextWrapping.Wrap },
-            CloseButtonText = "OK",
+            CloseButtonText = Strings.Common_Ok,
             DefaultButton = ContentDialogButton.Close,
             XamlRoot = root,
         };
@@ -447,19 +502,19 @@ internal static class Ui
         var span = DateTimeOffset.Now - date;
         return span.TotalSeconds switch
         {
-            < 45 => "just now",
-            < 90 => "a minute ago",
-            < 3600 => $"{(int)Math.Round(span.TotalMinutes)} minutes ago",
-            < 5400 => "an hour ago",
-            < 86400 => $"{(int)Math.Round(span.TotalHours)} hours ago",
-            < 172800 => "yesterday",
+            < 45 => Strings.Common_Time_JustNow,
+            < 90 => Strings.Common_Time_MinuteAgo,
+            < 3600 => Localization.Plural(Strings.ResourceManager, "Common_Time_MinutesAgo", (int)Math.Round(span.TotalMinutes)),
+            < 5400 => Strings.Common_Time_HourAgo,
+            < 86400 => Localization.Plural(Strings.ResourceManager, "Common_Time_HoursAgo", (int)Math.Round(span.TotalHours)),
+            < 172800 => Strings.Common_Time_Yesterday,
             _ => date.ToLocalTime().ToString("d", CultureInfo.CurrentCulture),
         };
     }
 
     public static string Bytes(long size) => size switch
     {
-        < 1024 => $"{size} bytes",
+        < 1024 => Localization.Plural(Strings.ResourceManager, "Common_Size_Bytes", size),
         < 1024 * 1024 => $"{size / 1024.0:0.#} KB",
         < 1024L * 1024 * 1024 => $"{size / (1024.0 * 1024):0.#} MB",
         _ => $"{size / (1024.0 * 1024 * 1024):0.#} GB",

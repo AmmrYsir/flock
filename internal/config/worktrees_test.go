@@ -89,7 +89,7 @@ func TestAllSitesServesWorktreesUnderTheirSite(t *testing.T) {
 	if err := cfg.Upsert(Site{Name: "spike", Path: linked}); err != nil {
 		t.Fatal(err)
 	}
-	if err := cfg.Upsert(Site{Name: "acme", Path: repo, PHP: "8.4", Secured: true, Domains: []string{"tenant1"}}); err != nil {
+	if err := cfg.Upsert(Site{Name: "acme", Path: repo, Type: TypeNode, PHP: "8.4", Secured: true, Domains: []string{"tenant1"}}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -105,7 +105,7 @@ func TestAllSitesServesWorktreesUnderTheirSite(t *testing.T) {
 	if !ok || wt.Parent != "acme" || wt.Branch != "feature/auth" || wt.Path != filepath.Join(parked, "acme-auth") {
 		t.Fatalf("unexpected worktree: %+v", wt)
 	}
-	if cfg.Domain(wt) != "feature-auth.acme.test" || wt.PHP != "8.4" || !wt.Secured || len(wt.Domains) != 0 {
+	if cfg.Domain(wt) != "feature-auth.acme.test" || wt.Type != TypeNode || wt.PHP != "8.4" || !wt.Secured || len(wt.Domains) != 0 {
 		t.Errorf("a worktree is served under its site with the site's settings, not its domains: %+v", wt)
 	}
 	if s, ok := cfg.SiteForDir(filepath.Join(parked, "acme-auth", "app")); !ok || s.Name != "feature-auth.acme" {
@@ -115,6 +115,63 @@ func TestAllSitesServesWorktreesUnderTheirSite(t *testing.T) {
 	wt.PHP = "8.5"
 	if err := cfg.Upsert(wt); err == nil || !strings.Contains(err.Error(), "worktree of acme") {
 		t.Errorf("storing a worktree's settings must be refused, got %v", err)
+	}
+}
+
+func TestAWorktreeIsServedUnderItsSitesOwnDomain(t *testing.T) {
+	repo := filepath.Join(t.TempDir(), "filament")
+	addWorktree(t, repo, filepath.Join(t.TempDir(), "filament-auth"), "filament-auth", "ref: refs/heads/feature/auth")
+	addWorktree(t, repo, filepath.Join(t.TempDir(), "filament-auth-2"), "filament-auth-2", "ref: refs/heads/feature_auth")
+
+	cfg := Default()
+	site := Site{Path: repo}
+	if err := cfg.SetDomain(&site, "filament.ui-playground"); err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.Upsert(site); err != nil {
+		t.Fatal(err)
+	}
+
+	for name, domain := range map[string]string{
+		"feature-auth.filament-ui-playground":   "feature-auth.filament.ui-playground.test",
+		"feature-auth-2.filament-ui-playground": "feature-auth-2.filament.ui-playground.test",
+	} {
+		wt, ok := cfg.FindSite(name)
+		if !ok || cfg.Domain(wt) != domain {
+			t.Errorf("%s is served at %s, want %s (found: %v)", name, cfg.Domain(wt), domain, ok)
+		}
+	}
+}
+
+func TestAWorktreeLeavesAnotherSitesDomainAlone(t *testing.T) {
+	for parent, want := range map[string]string{
+		"app":      "feature-2.app.test",
+		"app.team": "feature-2.app.team.test",
+	} {
+		repo := filepath.Join(t.TempDir(), "app")
+		cfg := Default()
+		// The other site is linked first: once the worktree is there, SetDomain refuses its domain.
+		for path, domain := range map[string]string{repo: parent, filepath.Join(t.TempDir(), "other"): "feature." + parent} {
+			site := Site{Path: path}
+			if err := cfg.SetDomain(&site, domain); err != nil {
+				t.Fatal(err)
+			}
+			if err := cfg.Upsert(site); err != nil {
+				t.Fatal(err)
+			}
+		}
+		addWorktree(t, repo, filepath.Join(t.TempDir(), "app-feature"), "app-feature", "ref: refs/heads/feature")
+
+		served := map[string]string{} // domain → site
+		for _, s := range cfg.AllSites() {
+			if other, ok := served[cfg.Domain(s)]; ok {
+				t.Errorf("%s: %s and %s are both served at %s", parent, other, s.Name, cfg.Domain(s))
+			}
+			served[cfg.Domain(s)] = s.Name
+		}
+		if len(served) != 3 || served[want] == "" {
+			t.Errorf("%s: the worktree should be served at %s: %v", parent, want, served)
+		}
 	}
 }
 

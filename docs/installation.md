@@ -19,7 +19,7 @@ The setup:
 
 ## macOS
 
-**Requirements:** macOS 15 Sequoia or newer, on Apple silicon (Intel Macs are not supported).
+**Requirements:** macOS 15 Sequoia or newer, on Apple Silicon (Intel Macs are not supported).
 
 1. Open `Flock-<version>-macOS.dmg` and drag **Flock** to Applications.
 2. Start Flock. A bird appears in your menu bar and the first-run setup opens.
@@ -57,7 +57,7 @@ To set Flock up from the terminal instead, run `flk install`. The package names 
 
 The setup:
 
-- adds Flock's `bin` folder to your PATH, in `~/.bashrc`, `~/.zshrc`, fish's `conf.d` and `~/.config/environment.d` for apps started from the desktop,
+- adds Flock's `bin` folder to your PATH, in `~/.bashrc`, `~/.zshrc` (or `$ZDOTDIR/.zshrc` if `ZDOTDIR` is set to an existing directory), fish's `conf.d` and `~/.config/environment.d` for apps started from the desktop,
 - registers the `flock@<user>` systemd service, which starts with your computer,
 - tells systemd-resolved to send `*.test` lookups to Flock's DNS server,
 - adds Flock's certificate authority to the system's trust store, to Firefox through a policy, and to the certificate databases of Chrome and other Chromium browsers.
@@ -95,3 +95,17 @@ Stop that program, then click **Restart** at the bottom of the Flock panel. On L
 :::cli
 Stop that program and run `flock restart`.
 :::
+
+## Stopping Flock
+
+Quitting the menu bar or tray app leaves Flock running, so your sites keep working. To stop Flock and everything it runs, for example to free memory, or ports 80 and 443 for another local environment:
+
+:::app
+Switch off the switch at the top of the Flock panel, and switch it on to start Flock again. On Windows, **Stop Flock** and **Start Flock** are also in the tray icon's right-click menu. On Linux, the switch is at the top of the Flock window's sidebar, and **Stop Flock** and **Start Flock** are in the menu of Flock's icon in the top bar.
+:::
+
+:::cli
+Run `flock stop`, and `flock start` to start Flock again.
+:::
+
+Flock starts again at your next login on macOS and Windows, and when the computer starts on Linux.
