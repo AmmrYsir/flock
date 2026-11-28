@@ -6,37 +6,167 @@ import (
 	"crypto/x509"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"flock/internal/certs"
 )
 
+// The ports freePort has returned.
+var (
+	givenMu sync.Mutex
+	given   = map[int]bool{}
+)
+
 // freePort returns a port that's free for TCP and UDP: Caddy also listens for HTTP/3 over
-// UDP, and Windows can reserve a port for UDP that's free for TCP.
+// UDP, and Windows can reserve a port for UDP that's free for TCP. It never returns a port twice,
+// though the OS can hand a closed port out again. It tries the port the OS picks first, then
+// random ones: Windows picks ports in sequence and reserves them for UDP in blocks, so once one
+// is taken for UDP the next ones often are too.
 func freePort(t *testing.T) int {
 	t.Helper()
-	for range 20 {
-		ln, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
+	givenMu.Lock()
+	defer givenMu.Unlock()
+	for try := range 200 {
+		port := 0
+		if try == 0 {
+			ln, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			port = ln.Addr().(*net.TCPAddr).Port
+			ln.Close()
+		} else {
+			// Below the OS's own range (49152 and up on Windows), above Flock's (21000 and up).
+			port = 30000 + rand.IntN(15000)
 		}
-		port := ln.Addr().(*net.TCPAddr).Port
-		pc, err := net.ListenPacket("udp", fmt.Sprintf("127.0.0.1:%d", port))
-		ln.Close()
-		if err == nil {
-			pc.Close()
+		if !given[port] && freeForBoth(port) {
+			given[port] = true
 			return port
 		}
 	}
 	t.Fatal("no port is free for both TCP and UDP")
 	return 0
+}
+
+// freeForBoth reports whether a port is free for TCP and UDP on the loopback address.
+func freeForBoth(port int) bool {
+	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+	if err != nil {
+		return false
+	}
+	defer ln.Close()
+	pc, err := net.ListenPacket("udp", fmt.Sprintf("127.0.0.1:%d", port))
+	if err != nil {
+		return false
+	}
+	pc.Close()
+	return true
+}
+
+func nonLoopbackIPv4(t *testing.T) string {
+	t.Helper()
+	interfaces, err := net.Interfaces()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, iface := range interfaces {
+		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		addresses, err := iface.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, address := range addresses {
+			ip, _, err := net.ParseCIDR(address.String())
+			if err == nil && ip.To4() != nil && !ip.IsLoopback() && !ip.IsLinkLocalUnicast() {
+				return ip.String()
+			}
+		}
+	}
+	t.Skip("no non-loopback IPv4 address")
+	return ""
+}
+
+// TestCustomHandlersCannotBypassRemoteGuard runs the adapted handler chain on a wildcard listener.
+// Custom terminating handle and route directives work over loopback, but a connection through a
+// non-loopback interface is aborted before either can answer.
+func TestCustomHandlersCannotBypassRemoteGuard(t *testing.T) {
+	dir, err := os.MkdirTemp("", "flock-web-test-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	port := freePort(t)
+	cfg := Config{
+		StorageDir: filepath.Join(dir, "caddy"),
+		LogFile:    filepath.Join(dir, "web.log"),
+		HTTPPort:   port,
+		HTTPSPort:  freePort(t),
+		TLD:        "test",
+		Sites: []Site{{
+			Domain: "app.test", Root: dir, FPM: []string{"127.0.0.1:1"},
+			Handlers: `
+handle /handled {
+	respond "handled" 200
+}
+route {
+	@custom_route path /routed
+	respond @custom_route "routed" 200
+}`,
+		}},
+	}
+	if err := Apply(cfg); err != nil {
+		t.Fatalf("%v\n%s", err, Caddyfile(cfg))
+	}
+	t.Cleanup(func() { _ = Stop() })
+
+	client := func(target string) *http.Client {
+		return &http.Client{
+			Timeout: 5 * time.Second,
+			Transport: &http.Transport{
+				DisableKeepAlives: true,
+				DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+					return (&net.Dialer{}).DialContext(ctx, network, net.JoinHostPort(target, fmt.Sprint(port)))
+				},
+			},
+		}
+	}
+	url := func(path string) string { return fmt.Sprintf("http://app.test:%d%s", port, path) }
+	for path, want := range map[string]string{"/handled": "handled", "/routed": "routed"} {
+		resp, err := client("127.0.0.1").Get(url(path))
+		if err != nil {
+			t.Fatalf("loopback %s: %v", path, err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK || string(body) != want {
+			t.Fatalf("loopback %s: got %d %q, want 200 %q", path, resp.StatusCode, body, want)
+		}
+	}
+
+	remote := nonLoopbackIPv4(t)
+	address := net.JoinHostPort(remote, fmt.Sprint(port))
+	conn, err := net.DialTimeout("tcp", address, 5*time.Second)
+	if err != nil {
+		t.Fatalf("wildcard listener is not reachable through %s: %v", address, err)
+	}
+	conn.Close()
+	for _, path := range []string{"/handled", "/routed"} {
+		if resp, err := client(remote).Get(url(path)); err == nil {
+			resp.Body.Close()
+			t.Fatalf("non-loopback request reached the custom handler at %s: %d", path, resp.StatusCode)
+		}
+	}
 }
 
 // TestServesEveryDepthAliasAndCatchAllOverTrustedHTTPS runs the embedded Caddy and makes real
@@ -60,6 +190,18 @@ func TestServesEveryDepthAliasAndCatchAllOverTrustedHTTPS(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	custom := filepath.Join(dir, "site.Caddyfile")
+	if err := os.WriteFile(custom, []byte(`
+@cors_preflight method OPTIONS
+header Access-Control-Allow-Origin "https://admin.example.test"
+respond @cors_preflight 204
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	customHandlers, err := os.ReadFile(custom)
+	if err != nil {
+		t.Fatal(err)
+	}
 	pool := x509.NewCertPool()
 	caPEM, _ := os.ReadFile(ca.CertPath())
 	pool.AppendCertsFromPEM(caPEM)
@@ -79,7 +221,7 @@ func TestServesEveryDepthAliasAndCatchAllOverTrustedHTTPS(t *testing.T) {
 			return leaves.Get(ca, name)
 		},
 		Sites: []Site{
-			{Domain: "app.test", Aliases: []string{"app-2.test"}, Root: dir, FPM: []string{"127.0.0.1:1"}, CertFile: certFile, KeyFile: keyFile},
+			{Domain: "app.test", Aliases: []string{"app-2.test"}, Root: dir, Handlers: string(customHandlers), FPM: []string{"127.0.0.1:1"}, DebugFPM: []string{"127.0.0.1:2"}, CertFile: certFile, KeyFile: keyFile},
 			{Domain: "plain.test", Root: dir, FPM: []string{"127.0.0.1:1"}},
 		},
 		Waiting: []Waiting{
@@ -122,6 +264,20 @@ func TestServesEveryDepthAliasAndCatchAllOverTrustedHTTPS(t *testing.T) {
 		return resp, string(body), nil
 	}
 	https := func(host string) string { return fmt.Sprintf("https://%s:%d/", host, cfg.HTTPSPort) }
+
+	preflight, err := http.NewRequest(http.MethodOptions, https("app.test"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	preflight.Header.Set("Origin", "https://admin.example.test")
+	resp, err := client.Do(preflight)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent || resp.Header.Get("Access-Control-Allow-Origin") != "https://admin.example.test" {
+		t.Errorf("custom Caddy directives: status %d, headers %v", resp.StatusCode, resp.Header)
+	}
 
 	// The site answers (with a 502, as nothing runs PHP here) on every depth and alias, and the
 	// certificate verifies against the Flock CA alone.
@@ -452,5 +608,127 @@ func TestAProxyWhoseServerIsDownSaysSo(t *testing.T) {
 	resp, body := get(http.MethodGet, fmt.Sprintf("http://franken.test:%d/", cfg.HTTPPort))
 	if resp.StatusCode != http.StatusBadGateway || strings.Contains(body, "Not running") || resp.Header.Get("X-Flock-Page") != "" {
 		t.Errorf("franken.test: want Caddy's plain 502, got %d %v %q", resp.StatusCode, resp.Header, body)
+	}
+}
+
+// TestSendsReverbRequestsToReverb runs the embedded Caddy in front of a stand-in Reverb server: a
+// WebSocket connection over HTTPS and a signed broadcast reach it, the app's own pages under
+// /app and /apps don't.
+func TestSendsReverbRequestsToReverb(t *testing.T) {
+	dir, err := os.MkdirTemp("", "flock-web-test-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	if err := os.WriteFile(filepath.Join(dir, "index.php"), []byte("<?php\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ca, err := certs.Ensure(filepath.Join(dir, "certs"), "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	certFile, keyFile, err := ca.SiteCert("chat.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool := x509.NewCertPool()
+	caPEM, _ := os.ReadFile(ca.CertPath())
+	pool.AppendCertsFromPEM(caPEM)
+
+	// Reverb's stand-in echoes what a WebSocket sends, and answers anything else with its path.
+	reverb, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go http.Serve(reverb, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Upgrade") != "websocket" {
+			fmt.Fprint(w, "reverb "+r.URL.Path)
+			return
+		}
+		conn, rw, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		rw.WriteString("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n")
+		rw.Flush()
+		_, _ = io.Copy(conn, rw)
+	}))
+	t.Cleanup(func() { reverb.Close() })
+
+	cfg := Config{
+		StorageDir: filepath.Join(dir, "caddy"),
+		LogFile:    filepath.Join(dir, "web.log"),
+		HTTPPort:   freePort(t),
+		HTTPSPort:  freePort(t),
+		Bind:       "127.0.0.1",
+		TLD:        "test",
+		Sites: []Site{{Domain: "chat.test", Root: dir, FPM: []string{"127.0.0.1:1"}, Reverb: reverb.Addr().String(),
+			CertFile: certFile, KeyFile: keyFile}},
+	}
+	if err := Apply(cfg); err != nil {
+		t.Fatalf("%v\n%s", err, Caddyfile(cfg))
+	}
+	t.Cleanup(func() { _ = Stop() })
+	base := fmt.Sprintf("https://chat.test:%d", cfg.HTTPSPort)
+	tlsConfig := &tls.Config{RootCAs: pool, ServerName: "chat.test", NextProtos: []string{"http/1.1"}}
+
+	// wss://chat.test/app/<key>, as pusher-js opens it.
+	conn, err := tls.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", cfg.HTTPSPort), tlsConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+	fmt.Fprint(conn, "GET /app/key?protocol=7&client=js HTTP/1.1\r\nHost: chat.test\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n"+
+		"Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n")
+	head := make([]byte, 512)
+	n, err := conn.Read(head)
+	if err != nil || !strings.HasPrefix(string(head[:n]), "HTTP/1.1 101") {
+		t.Fatalf("WebSocket handshake: %v %q", err, head[:n])
+	}
+	fmt.Fprint(conn, "ping")
+	if n, err = io.ReadFull(conn, head[:4]); err != nil || string(head[:n]) != "ping" {
+		t.Fatalf("through the WebSocket: %v %q", err, head[:n])
+	}
+
+	// Another upgrade, of the app's own pages, stays the app's: PHP, a 502 here.
+	h2c, err := tls.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", cfg.HTTPSPort), tlsConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h2c.Close()
+	_ = h2c.SetDeadline(time.Now().Add(5 * time.Second))
+	fmt.Fprint(h2c, "GET /app/dashboard HTTP/1.1\r\nHost: chat.test\r\nConnection: Upgrade, HTTP2-Settings\r\nUpgrade: h2c\r\n"+
+		"HTTP2-Settings: AAMAAABkAARAAAAAAAIAAAAA\r\n\r\n")
+	if n, err = h2c.Read(head); err != nil || !strings.HasPrefix(string(head[:n]), "HTTP/1.1 502") {
+		t.Fatalf("an h2c upgrade: %v %q", err, head[:n])
+	}
+
+	client := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{
+		TLSClientConfig: &tls.Config{RootCAs: pool},
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			_, port, _ := net.SplitHostPort(addr)
+			return (&net.Dialer{}).DialContext(ctx, network, "127.0.0.1:"+port)
+		},
+		ForceAttemptHTTP2: true,
+	}}
+	for path, want := range map[string]string{
+		"/apps/1/events?auth_key=k&auth_timestamp=1&auth_signature=s": "reverb /apps/1/events", // a broadcast
+		"/app/key?protocol=7&client=js":                               "reverb /app/key",       // a WebSocket over HTTP/2 has no Upgrade header
+		"/app/dashboard":                                              "",                      // the app's pages: PHP, a 502 here
+		"/app/servers?protocol=ssh":                                   "",                      // with a ?protocol= filter of the app's own
+		"/apps/list":                                                  "",
+	} {
+		resp, err := client.Post(base+path, "application/json", strings.NewReader("{}"))
+		if err != nil {
+			t.Errorf("%s: %v", path, err)
+			continue
+		}
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if want == "" && resp.StatusCode != http.StatusBadGateway || want != "" && string(body) != want {
+			t.Errorf("%s: got %d %q", path, resp.StatusCode, body)
+		}
 	}
 }

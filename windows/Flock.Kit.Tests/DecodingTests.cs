@@ -262,6 +262,35 @@ public class DecodingTests
     }
 
     [Fact]
+    public void DecodesWhatFlockRunsForASiteOrProxy()
+    {
+        var status = FlockJson.Decode<Status>("""
+            {"version":"dev","pid":1,"started_at":"2026-10-13T14:10:01Z",
+             "sites":[{"name":"web","domain":"web.test","path":"C:\\code\\web","php":"","secured":true,"parked":true,"type":"node",
+                       "node":"22","node_server":{"state":"running","port":22417,"command":"npm run dev -- --port 22417","log":"node-web"}},
+                      {"name":"docs","domain":"docs.test","path":"C:\\code\\docs","php":"","secured":false,"parked":true,"type":"node",
+                       "node_server":{"state":"failed","port":22418,"command":"npm run dev -- --port 22418","problem":"node_modules is missing: run npm install in the project","log":"node-docs"}},
+                      {"name":"shop","domain":"shop.test","path":"C:\\code\\shop","php":"8.4","secured":false,"parked":true}],
+             "proxies":[{"name":"s3","domain":"s3.test","upstream":"http://127.0.0.1:9000","secured":false,"running":false,
+                         "command":{"command":"docker compose up -d","dir":"C:\\code\\s3","stop_command":"docker compose stop","state":"starting","log":"proxy-s3"}},
+                        {"name":"api","domain":"api.test","upstream":"http://127.0.0.1:8000","secured":false,"running":false}]}
+            """);
+
+        var web = status.Sites[0];
+        Assert.True(web.IsNode);
+        Assert.Equal(("Running on port 22417", false, true, true), (web.NodeServer!.StateLabel, web.NodeServer.CanStart, web.NodeServer.CanStop, web.NodeServer.CanRestart));
+        var docs = status.Sites[1].NodeServer!;
+        Assert.Equal(("Stopped: node_modules is missing: run npm install in the project", true, false), (docs.StateLabel, docs.CanStart, docs.CanStop));
+        // A site an older daemon sends without a type is a PHP site.
+        Assert.Equal((false, Status.SiteType.Php), (status.Sites[2].IsNode, status.Sites[2].Type));
+        Assert.Null(status.Sites[2].NodeServer);
+
+        var s3 = status.Proxies[0].Command!;
+        Assert.Equal(("docker compose stop", "Starting…", false, true, "proxy-s3"), (s3.StopCommand, s3.StateLabel, s3.CanStart, s3.CanStop, s3.Log));
+        Assert.Null(status.Proxies[1].Command);
+    }
+
+    [Fact]
     public void DecodesWhatRunsASite()
     {
         var status = FlockJson.Decode<Status>("""
@@ -292,6 +321,36 @@ public class DecodingTests
         // An older daemon sends none of these fields.
         Assert.Equal((Status.SiteServer.FastCgi, "", false), (status.Sites[3].Server, status.Sites[3].Worker, status.Sites[3].OctaneAvailable));
         Assert.Null(status.Sites[3].FrankenPhp);
+    }
+
+    [Fact]
+    public void DecodesASitesReverb()
+    {
+        var status = FlockJson.Decode<Status>("""
+            {"version":"dev","pid":1,"started_at":"2026-11-11T14:10:01Z","dns":{"tld":"test","addr":""},
+             "http_port":80,"https_port":443,"mail":"","xdebug":false,"dumps":false,"mail_count":0,"dump_count":0,"processes":[],
+             "sites":[{"name":"chat","domain":"chat.test","path":"C:\\code\\chat","php":"8.4","secured":true,"parked":false,"reverb_available":true,
+                       "reverb":{"state":"running","port":22080,"env":["REVERB_HOST=chat.test","REVERB_PORT=443","REVERB_SCHEME=https"],"log":"reverb-chat"}},
+                      {"name":"gone","domain":"gone.test","path":"C:\\code\\gone","php":"8.4","secured":false,"parked":false,"reverb_available":false,
+                       "reverb":{"state":"unavailable","port":0,"problem":"The project doesn't have Laravel Reverb","log":"reverb-gone"}},
+                      {"name":"blog","domain":"blog.test","path":"C:\\code\\blog","php":"8.4","secured":false,"parked":false,"reverb_available":true},
+                      {"name":"old","domain":"old.test","path":"C:\\code\\old","php":"8.3","secured":false,"parked":true}]}
+            """);
+
+        var chat = status.Sites[0];
+        Assert.True(chat.ReverbAvailable);
+        Assert.True(chat.Reverb!.IsRunning);
+        Assert.Equal((22080, "reverb-chat", ""), (chat.Reverb.Port, chat.Reverb.Log, chat.Reverb.Problem));
+        Assert.Equal(["REVERB_HOST=chat.test", "REVERB_PORT=443", "REVERB_SCHEME=https"], chat.Reverb.Env);
+        var gone = status.Sites[1].Reverb!;
+        Assert.Equal((Status.ReverbState.Unavailable, false), (gone.State, gone.IsRunning));
+        Assert.NotEmpty(gone.Problem);
+        Assert.Empty(gone.Env);
+        Assert.True(status.Sites[2].ReverbAvailable);
+        Assert.Null(status.Sites[2].Reverb);
+        // An older daemon sends neither.
+        Assert.False(status.Sites[3].ReverbAvailable);
+        Assert.Null(status.Sites[3].Reverb);
     }
 
     [Fact]
