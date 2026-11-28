@@ -66,7 +66,7 @@ impl State {
         let icon = match &status {
             Some(s) if !needs_setup && s.is_degraded() => "warning",
             Some(_) if !needs_setup => "",
-            None if !needs_setup && !model.is_off() && !model.is_restarting() => "down",
+            None if model.is_down() => "down",
             _ => "stopped",
         };
         let status = status.filter(|_| !needs_setup);

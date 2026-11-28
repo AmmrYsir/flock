@@ -116,7 +116,7 @@ public sealed class PanelViewModel : ObservableObject, IDisposable
     public Visibility SetupVisibility => NeedsSetup ? Visibility.Visible : Visibility.Collapsed;
     public Visibility UpdatingVisibility => !NeedsSetup && IsUpdating ? Visibility.Visible : Visibility.Collapsed;
     /// <summary>Not stopped by the user, and still no answer: the panel says why.</summary>
-    public Visibility DownVisibility => !NeedsSetup && !IsUpdating && !IsRestarting && !IsRunning && !model.IsOff ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility DownVisibility => model.IsDown ? Visibility.Visible : Visibility.Collapsed;
     public string DownMessage => model.Error ?? Strings.Common_FlockNotRunning;
     public Visibility FlockSwitchVisibility => NeedsSetup ? Visibility.Collapsed : Visibility.Visible;
     public Visibility FooterVisibility => HasStatusContent ? Visibility.Visible : Visibility.Collapsed;

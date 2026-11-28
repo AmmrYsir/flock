@@ -96,6 +96,8 @@ func newStopCommand() *cobra.Command {
 				return err
 			}
 			if err := stopDaemon(); err != nil {
+				// Flock still runs: it must not count as stopped at its next start or update.
+				_ = clearStopped(root)
 				return err
 			}
 			cmd.Println("stopped")

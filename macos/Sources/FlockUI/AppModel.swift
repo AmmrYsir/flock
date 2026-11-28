@@ -114,6 +114,13 @@ final class AppModel {
     /// The daemon doesn't answer because the user stopped Flock, not because something is wrong.
     private(set) var isOff = false
 
+    /// Flock should run and doesn't: no answer for a while, though the user didn't stop it. Not at
+    /// once: a daemon that starts (at login, beside the app) answers only after its first reload.
+    private(set) var isDown = false
+
+    @ObservationIgnored private var unansweredSince: Date?
+    private static let downAfter: TimeInterval = 10
+
     private static var flockIsStopped: Bool { FileManager.default.fileExists(atPath: FlockPaths.stopped.path) }
 
     /// The logomark for the daemon's state: a dot says what isn't as usual (see LogoMark.Mode).
@@ -121,7 +128,7 @@ final class AppModel {
         if needsSetup || isRestarting || isUpdating {
             return isRunning ? .running : .off
         }
-        guard isRunning else { return isOff ? .off : .down }
+        guard isRunning else { return isDown ? .down : .off }
         return isDegraded ? .warning : .running
     }
 
@@ -156,6 +163,13 @@ final class AppModel {
             status = nil
             self.error = error.localizedDescription
             isOff = Self.flockIsStopped
+            if isOff || needsSetup || isRestarting || isUpdating {
+                // Nothing is expected to answer; the wait starts when one is.
+                unansweredSince = nil
+            } else if unansweredSince == nil {
+                unansweredSince = Date()
+            }
+            isDown = unansweredSince.map { Date().timeIntervalSince($0) >= Self.downAfter } ?? false
         }
     }
 
@@ -164,6 +178,8 @@ final class AppModel {
         status = new
         error = nil
         isOff = false
+        isDown = false
+        unansweredSince = nil
         worktreeNotifier.check(previous: previous, new: new)
         updater.channel = new.channel
         Task { await settings.refreshIfVisible() }
@@ -259,9 +275,9 @@ final class AppModel {
     func stopForQuit() async -> String? {
         guard !needsSetup || isSettingUp, FileManager.default.fileExists(atPath: FlockPaths.flockBinary.path) else { return nil }
         isQuitting = true
-        // A start or restart that runs finishes first, and an update's `flock install`: stopping
-        // beside them could leave Flock running.
-        while isRestarting || isUpdating {
+        // A start or restart that runs finishes first, and the `flock install` of an update or the
+        // setup: stopping beside them could leave Flock running.
+        while isRestarting || isUpdating || isSettingUp {
             try? await Task.sleep(for: .milliseconds(100))
         }
         if await run("stop") {

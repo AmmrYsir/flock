@@ -21,6 +21,9 @@ public sealed partial class App : Application
 
     /// <summary>Command line argument of the sign-in autostart.</summary>
     public const string BackgroundArgument = "--background";
+
+    /// <summary>Command line argument of the start after an update (windows/installer/Flock.iss).</summary>
+    public const string UpdatedArgument = "--updated";
     private readonly AcceptedInstallTracker acceptedInstalls = new(Log);
     private DispatcherQueue? dispatcher;
 
@@ -138,8 +141,8 @@ public sealed partial class App : Application
                 host.StartUpdateInstallation();
             }
             var arguments = Environment.GetCommandLineArgs();
-            // Not for a restart of the app only (another language): a stopped Flock stays stopped over it.
-            if (!arguments.Any(argument => argument.StartsWith(Program.RelaunchArgument, StringComparison.Ordinal)))
+            // Not for a restart of the app only (another language, an update): a stopped Flock stays stopped over it.
+            if (!arguments.Contains(UpdatedArgument) && !arguments.Any(argument => argument.StartsWith(Program.RelaunchArgument, StringComparison.Ordinal)))
             {
                 _ = State.StartIfStoppedAsync();
             }
@@ -177,8 +180,8 @@ public sealed partial class App : Application
         // A dot says what isn't as usual: grey while Flock is stopped (or starting, updating, not set
         // up), red when it should run and doesn't, ember for what needs attention.
         var state = model.IsRunning && !model.NeedsSetup ? model.IsDegraded ? "TrayWarning" : "Tray"
-            : model.NeedsSetup || model.IsOff || model.IsRestarting || model.IsUpdating ? "TrayStopped"
-            : "TrayDown";
+            : model.IsDown ? "TrayDown"
+            : "TrayStopped";
         return Path.Combine(AppContext.BaseDirectory, "Assets", $"{state}.{(light ? "Light" : "Dark")}{extension}");
     }
 

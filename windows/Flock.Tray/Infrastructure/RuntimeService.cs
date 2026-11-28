@@ -113,6 +113,15 @@ public sealed class RuntimeService
     public bool IsRunning => Status is not null;
     /// <summary>The daemon doesn't answer because the user stopped Flock, not because something is wrong.</summary>
     public bool IsOff => !IsRunning && File.Exists(FlockPaths.Stopped);
+
+    /// <summary>
+    /// Flock should run and doesn't: no answer for a while, though the user didn't stop it. Not at once:
+    /// a daemon that starts (at sign-in, beside the app) answers only after its first reload.
+    /// </summary>
+    public bool IsDown { get; private set; }
+
+    private static readonly TimeSpan DownAfter = TimeSpan.FromSeconds(10);
+    private DateTimeOffset? unansweredSince;
     public bool IsDegraded => Status?.IsDegraded ?? false;
     public UpdateService UpdateService { get; }
     public TimeProvider TimeProvider { get; }
@@ -302,7 +311,19 @@ public sealed class RuntimeService
     {
         if (status is null)
         {
-            var changed = Error != statusPolling.LastError;
+            var now = TimeProvider.GetUtcNow();
+            if (NeedsSetup || IsRestarting || IsUpdating || File.Exists(FlockPaths.Stopped))
+            {
+                // Nothing is expected to answer; the wait starts when one is.
+                unansweredSince = null;
+            }
+            else
+            {
+                unansweredSince ??= now;
+            }
+            var down = unansweredSince is { } since && now - since >= DownAfter;
+            var changed = Error != statusPolling.LastError || down != IsDown;
+            IsDown = down;
             Error = statusPolling.LastError;
             Status = null;
             if (changed)
@@ -334,6 +355,8 @@ public sealed class RuntimeService
         var previous = Status;
         Status = fresh;
         Error = null;
+        unansweredSince = null;
+        IsDown = false;
         if (fresh.Channel != Preferences.Snapshot.Channel)
         {
             _ = Preferences.UpdateAsync(value => value with { Channel = fresh.Channel });

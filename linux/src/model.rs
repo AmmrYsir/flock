@@ -4,7 +4,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gtk::{gio, glib};
 
@@ -16,6 +16,8 @@ use crate::paths;
 
 /// How often the daemon is asked for its status.
 const POLL_INTERVAL: Duration = Duration::from_secs(2);
+/// How long a daemon that should run may not answer before the app says so (is_down).
+const DOWN_AFTER: Duration = Duration::from_secs(10);
 
 #[derive(Default)]
 pub struct AppModel {
@@ -27,6 +29,8 @@ pub struct AppModel {
     action_error: RefCell<Option<String>>,
     needs_setup: Cell<bool>,
     restarting: Cell<bool>,
+    /// Since when a daemon that should run hasn't answered (see is_down).
+    unanswered_since: Cell<Option<Instant>>,
     /// The user is quitting: nothing starts Flock any more.
     quitting: Cell<bool>,
     /// What to do once the command that runs is done: the user's Quit, which must stop Flock.
@@ -75,6 +79,22 @@ impl AppModel {
     /// The daemon doesn't answer because the user stopped Flock, not because something is wrong.
     pub fn is_off(&self) -> bool {
         self.status.borrow().is_none() && paths::stopped().exists()
+    }
+
+    /// Flock should run and doesn't: no answer for a while, though the user didn't stop it. Not at
+    /// once: a daemon that starts (with the computer, beside the app) answers only after its first reload.
+    pub fn is_down(&self) -> bool {
+        self.unanswered_since.get().is_some_and(|since| since.elapsed() >= DOWN_AFTER)
+    }
+
+    /// Called with every poll that got no answer.
+    fn unanswered(&self) {
+        if self.needs_setup() || self.is_restarting() || paths::stopped().exists() {
+            // Nothing is expected to answer; the wait starts when one is.
+            self.unanswered_since.set(None);
+        } else if self.unanswered_since.get().is_none() {
+            self.unanswered_since.set(Some(Instant::now()));
+        }
     }
 
     pub fn link(&self) -> Option<Link> {
@@ -133,6 +153,7 @@ impl AppModel {
                 Err(e) => {
                     this.status.replace(None);
                     this.error.replace(Some(e.to_string()));
+                    this.unanswered();
                 }
             }
             // `flock install` or `flock uninstall` in a terminal changes it while the app runs.
@@ -144,6 +165,7 @@ impl AppModel {
     fn apply(&self, status: Status) {
         self.status.replace(Some(status));
         self.error.replace(None);
+        self.unanswered_since.set(None);
     }
 
     /// Changes settings; on failure, report gets the error (the banner of the window that asked).

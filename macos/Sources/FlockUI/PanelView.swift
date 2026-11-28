@@ -244,7 +244,7 @@ struct PanelView: View {
                 }
                 .buttonStyle(.borderedProminent)
             }
-        } else if !model.isOff, !model.isRestarting, !model.isUpdating {
+        } else if model.isDown {
             // Not stopped by the user, and still no answer: say why.
             Text(model.error ?? String(localized: "app.not_running"))
                 .font(.callout)
