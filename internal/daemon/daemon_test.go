@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -26,6 +28,9 @@ import (
 // TestMain keeps the daemons offline: without the package manifest, the first run doesn't
 // download PHP and Node.js, and versions count as offered.
 func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && strings.HasPrefix(os.Args[1], "flock-test-") {
+		os.Exit(testCommand(os.Args[1]))
+	}
 	binaries.Bases = nil
 	os.Exit(m.Run())
 }
@@ -44,21 +49,39 @@ func shortTempDir(t *testing.T) string {
 	return dir
 }
 
+// The ports freePort has returned.
+var (
+	givenMu sync.Mutex
+	given   = map[int]bool{}
+)
+
 // freePort returns a port that's free for TCP and UDP: Caddy also listens for HTTP/3 over
-// UDP, and Windows can reserve a port for UDP that's free for TCP.
+// UDP, and Windows can reserve a port for UDP that's free for TCP. It never returns a port twice:
+// the OS can hand a closed port out again, and a daemon whose HTTP and DNS ports are the same
+// answers HTTP requests with DNS.
+//
+// It tries the port the OS picks first, then random ones: Windows picks ports in sequence and
+// reserves them for UDP in blocks, so once one is taken for UDP the next ones often are too.
 func freePort(t *testing.T) int {
 	t.Helper()
 
-	for range 20 {
-		ln, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
+	givenMu.Lock()
+	defer givenMu.Unlock()
+	for try := range 200 {
+		port := 0
+		if try == 0 {
+			ln, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			port = ln.Addr().(*net.TCPAddr).Port
+			ln.Close()
+		} else {
+			// Below the OS's own range (49152 and up on Windows), above Flock's (21000 and up).
+			port = 30000 + rand.IntN(15000)
 		}
-		port := ln.Addr().(*net.TCPAddr).Port
-		pc, err := net.ListenPacket("udp", "127.0.0.1:"+strconv.Itoa(port))
-		ln.Close()
-		if err == nil {
-			pc.Close()
+		if !given[port] && freeForBoth(port) {
+			given[port] = true
 
 			return port
 		}
@@ -66,6 +89,22 @@ func freePort(t *testing.T) int {
 	t.Fatal("no port is free for both TCP and UDP")
 
 	return 0
+}
+
+// freeForBoth reports whether a port is free for TCP and UDP on the loopback address.
+func freeForBoth(port int) bool {
+	ln, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(port))
+	if err != nil {
+		return false
+	}
+	defer ln.Close()
+	pc, err := net.ListenPacket("udp", "127.0.0.1:"+strconv.Itoa(port))
+	if err != nil {
+		return false
+	}
+	pc.Close()
+
+	return true
 }
 
 // testRoot writes a config.json that only uses free high ports.
@@ -202,6 +241,28 @@ func TestReloadReportsSitesWithMissingPHP(t *testing.T) {
 	}
 	if len(status.Sites) != 1 || status.Sites[0].Problem != "PHP 7.0 is not installed" {
 		t.Fatalf("unexpected sites: %+v", status.Sites)
+	}
+}
+
+func TestReloadSaysWhyAnEnabledReverbServerCantRun(t *testing.T) {
+	root, cfg := testRoot(t, nil)
+	client := startDaemon(t, root)
+
+	cfg.Upsert(config.Site{Name: "app", Path: t.TempDir(), PHP: "7.0", Reverb: true, ReverbPort: freePort(t)})
+	if err := cfg.Save(root); err != nil {
+		t.Fatal(err)
+	}
+
+	status, err := client.Reload(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(status.Sites) != 1 {
+		t.Fatalf("unexpected sites: %+v", status.Sites)
+	}
+	// Without it `flock reverb` read the missing status as "Reverb is off" and suggested turning it on.
+	if r := status.Sites[0].Reverb; r == nil || r.State != api.ReverbUnavailable || r.Problem != "PHP 7.0 is not installed" {
+		t.Fatalf("reverb status: %+v", r)
 	}
 }
 
@@ -385,6 +446,22 @@ func TestProjectFilesFollowsTheConfiguredCaddyfile(t *testing.T) {
 	}
 }
 
+func TestProjectFilesNoticesReverbBeingInstalled(t *testing.T) {
+	site := t.TempDir()
+	d := daemon{cfg: &config.Config{Sites: []config.Site{{Name: "app", Path: site}}}}
+	before := d.projectFiles()
+
+	// composer require laravel/reverb changes no file the fingerprint watches otherwise.
+	writeFile(t, filepath.Join(site, "artisan"), "")
+	if err := os.MkdirAll(filepath.Join(site, "vendor", "laravel", "reverb"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(site, "vendor", "laravel", "reverb", "composer.json"), "{}")
+	if d.projectFiles() == before {
+		t.Fatal("installing Reverb did not change the project fingerprint")
+	}
+}
+
 func TestSiteHandlersProblemsLeaveTheSiteServedWithoutThem(t *testing.T) {
 	dir := t.TempDir()
 	cfg := &config.Config{}
@@ -550,4 +627,87 @@ func containsText(list []string, needle string) bool {
 		}
 	}
 	return false
+}
+
+// An unlinked site's worktrees stop being served: their records go, and so do the databases Flock
+// made for them, as when the site was unlinked while the daemon was down and its worktree is gone.
+func TestUnlinkingASiteForgetsItsWorktrees(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	repo := filepath.Join(t.TempDir(), "acme")
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", repo, "-c", "user.name=Flock", "-c", "user.email=flock@example.test"}, args...)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	if err := os.Mkdir(repo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	git("init", "-q")
+	git("commit", "-q", "--allow-empty", "-m", "init")
+	tmp, err := filepath.EvalSymlinks(t.TempDir()) // as git lists it (macOS: /private/var)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(tmp, "acme-auth")
+	git("worktree", "add", "-q", "-b", "auth", path)
+	db := filepath.Join(path, "database.sqlite")
+	writeFile(t, db, "worktree data")
+
+	gone := filepath.Join(t.TempDir(), "gone")
+	goneDB := filepath.Join(t.TempDir(), "gone.sqlite")
+	writeFile(t, goneDB, "worktree data")
+
+	root, _ := testRoot(t, func(cfg *config.Config) {
+		cfg.Sites = []config.Site{{Name: "acme", Path: repo}}
+		cfg.Worktrees = []config.WorktreeEntry{
+			{Path: path, Site: "acme", Slug: "auth", SetUp: true, Database: db, Engine: "sqlite"},
+			{Path: gone, Site: "unlinked", Slug: "x", SetUp: true, Database: goneDB, Engine: "sqlite"},
+		}
+	})
+	client := startDaemon(t, root)
+
+	recorded := func(path string) bool {
+		cfg, err := config.Load(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, ok := cfg.WorktreeEntry(path)
+		return ok
+	}
+	waitForgotten := func(path, db string) {
+		t.Helper()
+		for deadline := time.Now().Add(5 * time.Second); recorded(path); time.Sleep(20 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				status, _ := client.Status(context.Background())
+				t.Fatalf("%s is still recorded: %v", path, status.Warnings)
+			}
+		}
+		if _, err := os.Stat(db); !os.IsNotExist(err) {
+			t.Errorf("the database %s is still there: %v", db, err)
+		}
+	}
+
+	// Its site was unlinked before: forgotten all the same, not warned about on every reload.
+	waitForgotten(gone, goneDB)
+	if !recorded(path) {
+		t.Fatal("the worktree of a linked site was forgotten")
+	}
+
+	// As `flock unlink acme` does it.
+	cfg, err := config.Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Remove("acme")
+	if err := cfg.Save(root); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.Reload(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	waitForgotten(path, db)
 }
