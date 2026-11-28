@@ -41,6 +41,7 @@ struct PanelView: View {
         }
         .padding(14)
         .frame(width: 340)
+        .background(PanelShrinker())
         .onAppear { model.refreshSetup() }
     }
 
@@ -62,8 +63,7 @@ struct PanelView: View {
     private var header: some View {
         HStack(spacing: 8) {
             LogoMark(mode: model.logoMark, size: 24)
-                // The stopped image is already dimmed.
-                .foregroundStyle(model.isRunning && model.isDegraded ? Color.flockEmber : Color.flockMark)
+                .foregroundStyle(Color.flockMark)
             VStack(alignment: .leading, spacing: 1) {
                 Text("common.flock").font(.headline)
                 Text(model.headline).font(.caption).foregroundStyle(.secondary)
@@ -244,6 +244,12 @@ struct PanelView: View {
                 }
                 .buttonStyle(.borderedProminent)
             }
+        } else if model.isDown {
+            // Not stopped by the user, and still no answer: say why.
+            Text(model.error ?? String(localized: "app.not_running"))
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -261,12 +267,41 @@ struct PanelView: View {
                 .keyboardShortcut(",")
             }
             Spacer()
-            Button("menu.quit_flock_bar") {
+            // Stops the daemon and everything it runs first (AppDelegate.applicationShouldTerminate).
+            Button("menu.quit_flock") {
                 NSApp.terminate(nil)
             }
+            .disabled(model.isRestarting)
         }
         .buttonStyle(.borderless)
         .font(.callout)
+    }
+}
+
+/// Shrinks the panel's window to its content. MenuBarExtra grows an open window with its content
+/// but doesn't shrink it: stopping Flock while the panel is open would leave the short panel in the
+/// middle of the tall window. The window keeps its top edge, under the menu bar.
+private struct PanelShrinker: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { Sizer() }
+    func updateNSView(_ view: NSView, context: Context) {}
+
+    /// As large as the panel's content, which it is the background of.
+    private final class Sizer: NSView {
+        override func setFrameSize(_ size: NSSize) {
+            super.setFrameSize(size)
+            // Not while the window lays its views out.
+            DispatchQueue.main.async { [weak self] in self?.shrink() }
+        }
+
+        private func shrink() {
+            guard let window, frame.height > 0 else { return }
+            let height = window.frameRect(forContentRect: NSRect(origin: .zero, size: frame.size)).height
+            var target = window.frame
+            guard height < target.height - 0.5 else { return }
+            target.origin.y = target.maxY - height
+            target.size.height = height
+            window.setFrame(target, display: true)
+        }
     }
 }
 

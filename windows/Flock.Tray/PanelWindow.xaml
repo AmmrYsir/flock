@@ -343,6 +343,7 @@
                     <TextBlock Text="{l:Loc Key=Menu_Updating}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     <ProgressBar IsIndeterminate="True" />
                 </StackPanel>
+                <TextBlock Text="{Binding DownMessage}" Visibility="{Binding DownVisibility}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
             </StackPanel>
 
             <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />

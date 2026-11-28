@@ -21,6 +21,9 @@ public sealed partial class App : Application
 
     /// <summary>Command line argument of the sign-in autostart.</summary>
     public const string BackgroundArgument = "--background";
+
+    /// <summary>Command line argument of the start after an update (windows/installer/Flock.iss).</summary>
+    public const string UpdatedArgument = "--updated";
     private readonly AcceptedInstallTracker acceptedInstalls = new(Log);
     private DispatcherQueue? dispatcher;
 
@@ -138,6 +141,11 @@ public sealed partial class App : Application
                 host.StartUpdateInstallation();
             }
             var arguments = Environment.GetCommandLineArgs();
+            // Not for a restart of the app only (another language, an update): a stopped Flock stays stopped over it.
+            if (!arguments.Contains(UpdatedArgument) && !arguments.Any(argument => argument.StartsWith(Program.RelaunchArgument, StringComparison.Ordinal)))
+            {
+                _ = State.StartIfStoppedAsync();
+            }
             if (arguments.FirstOrDefault(SecureLink.IsFlockLink) is { } link)
             {
                 OpenLink(link);
@@ -169,7 +177,11 @@ public sealed partial class App : Application
     /// <param name="extension">.ico for the notification area; .png inside windows (WinUI scales up an .ico's smallest image).</param>
     public static string TrayIconPath(RuntimeService model, bool light, string extension = ".ico")
     {
-        var state = !model.IsRunning || model.NeedsSetup ? "TrayStopped" : model.IsDegraded ? "TrayWarning" : "Tray";
+        // A dot says what isn't as usual: grey while Flock is stopped (or starting, updating, not set
+        // up), red when it should run and doesn't, ember for what needs attention.
+        var state = model.IsRunning && !model.NeedsSetup ? model.IsDegraded ? "TrayWarning" : "Tray"
+            : model.IsDown ? "TrayDown"
+            : "TrayStopped";
         return Path.Combine(AppContext.BaseDirectory, "Assets", $"{state}.{(light ? "Light" : "Dark")}{extension}");
     }
 
@@ -332,7 +344,7 @@ public sealed partial class App : Application
             case 5: Open(WindowKind.Settings); break;
             case 7: _ = running ? State.RestartAsync() : State.StartAsync(); break;
             case 8 when running: _ = State.StopAsync(); break;
-            case 8 or 9: Quit(); break;
+            case 8 or 9: QuitFlock(); break;
         }
     }
 
@@ -444,9 +456,43 @@ public sealed partial class App : Application
         }
     }
 
+    /// <summary>Quits the app only: the daemon keeps running (a restart of the app, an update, an uninstall).</summary>
     public void Quit()
     {
         _ = QuitAsync();
+    }
+
+    /// <summary>
+    /// The user's Quit: stops the daemon and everything it runs first, as quitting other local
+    /// environments does. Signing out or shutting down doesn't come here, so Flock is still on at the
+    /// next sign-in.
+    /// </summary>
+    public void QuitFlock()
+    {
+        _ = QuitFlockAsync();
+    }
+
+    private async Task QuitFlockAsync()
+    {
+        if (!State.NeedsSetup)
+        {
+            string? problem;
+            try
+            {
+                problem = await State.StopForQuitAsync();
+            }
+            catch (Exception error)
+            {
+                Log(error);
+                problem = error.Message;
+            }
+            // Flock could not be stopped: ask before leaving it running.
+            if (problem is not null && !Native.Confirm(Strings.App_CouldNotBeStopped, Localization.Format(Strings.App_QuitAnywayQuestion, problem)))
+            {
+                return;
+            }
+        }
+        await QuitAsync();
     }
 
     /// <summary>

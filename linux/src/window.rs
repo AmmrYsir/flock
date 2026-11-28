@@ -43,6 +43,8 @@ pub struct MainWindow {
     split: adw::NavigationSplitView,
     sidebar: gtk::ListBox,
     banner: adw::Banner,
+    /// On About, which shows without the daemon: that Flock doesn't run, with the button that starts it.
+    start_banner: adw::Banner,
     unavailable: adw::StatusPage,
     unavailable_button: gtk::Button,
     /// The Language setting under it, which doesn't need the daemon.
@@ -112,7 +114,9 @@ impl MainWindow {
         let unavailable = adw::StatusPage::builder().icon_name("network-server-symbolic").child(&unavailable_body).build();
         stack.add_named(&unavailable, Some("unavailable"));
 
+        let start_banner = adw::Banner::builder().button_label(tr!("menu.start_flock")).use_markup(false).build();
         let body = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        body.append(&start_banner);
         body.append(&banner);
         body.append(&stack);
         let content_view = adw::ToolbarView::new();
@@ -153,6 +157,7 @@ impl MainWindow {
             split,
             sidebar,
             banner,
+            start_banner,
             unavailable,
             unavailable_button,
             unavailable_language,
@@ -190,7 +195,9 @@ impl MainWindow {
         });
 
         let model = self.model.clone();
-        self.unavailable_button.connect_clicked(move |_| model.restart());
+        self.unavailable_button.connect_clicked(move |_| if model.is_off() { model.start() } else { model.restart() });
+        let model = self.model.clone();
+        self.start_banner.connect_button_clicked(move |_| if model.is_off() { model.start() } else { model.restart() });
 
         // Set from the status too (sync_power), which already matches it then.
         let model = self.model.clone();
@@ -315,10 +322,22 @@ impl MainWindow {
         self.top.set_visible_child_name("panes");
         let status = self.model.status();
         let id = self.selected();
+        // What needs the daemon can't be opened while it doesn't run.
+        for (index, pane) in PANES.iter().enumerate() {
+            if let Some(row) = self.sidebar.row_at_index(index as i32) {
+                row.set_sensitive(status.is_some() || pane.0 == "about");
+            }
+        }
+        self.start_banner.set_title(if self.model.is_off() { tr!("app.stopped") } else { tr!("settings.flock_is_not_running") });
+        self.start_banner.set_revealed(status.is_none() && id == "about");
         if status.is_none() && id != "about" {
-            self.unavailable.set_title(tr!("settings.flock_is_not_running"));
-            self.unavailable
-                .set_description(Some(&self.model.error().unwrap_or_else(|| tr!("settings.start_daemon_to_change").to_owned())));
+            // Stopped by the user, nothing is wrong; else say why it doesn't answer.
+            let off = self.model.is_off();
+            self.unavailable.set_title(if off { tr!("app.stopped") } else { tr!("settings.flock_is_not_running") });
+            // Flock's logomark with the state's dot, as in the top bar.
+            self.unavailable.set_icon_name(Some(if off { "dev.flock.Flock-stopped-symbolic" } else { "dev.flock.Flock-down-symbolic" }));
+            let reason = self.model.error().filter(|_| !off);
+            self.unavailable.set_description(Some(&reason.unwrap_or_else(|| tr!("settings.start_daemon_to_change").to_owned())));
             self.unavailable_button.set_label(tr!("menu.start_flock"));
             self.unavailable_button.set_sensitive(!self.model.is_restarting());
             // Built again when the page shows, with the setting as it is now.

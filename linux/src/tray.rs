@@ -61,9 +61,12 @@ impl State {
     fn of(model: &AppModel) -> Self {
         let status = model.status();
         let needs_setup = model.needs_setup();
+        // A dot says what isn't as usual: ember for what needs attention, grey while Flock is stopped
+        // (or starting, or not set up), red when it should run and doesn't.
         let icon = match &status {
             Some(s) if !needs_setup && s.is_degraded() => "warning",
             Some(_) if !needs_setup => "",
+            None if model.is_down() => "down",
             _ => "stopped",
         };
         let status = status.filter(|_| !needs_setup);

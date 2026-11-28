@@ -730,6 +730,29 @@
         }
       }
     },
+    "app.could_not_be_stopped" : {
+      "comment" : "Title of the question asked when quitting Flock couldn't stop it",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Flock se nepodařilo zastavit"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Flock could not be stopped"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo detener Flock"
+          }
+        }
+      }
+    },
     "app.could_not_run %@ %@" : {
       "comment" : "{0}: the program, {1}: the error",
       "localizations" : {
@@ -952,6 +975,52 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$@ usa %2$@."
+          }
+        }
+      }
+    },
+    "app.quit_anyway" : {
+      "comment" : "Button: quit the app although Flock keeps running",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Přesto ukončit"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quit Anyway"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Salir de todos modos"
+          }
+        }
+      }
+    },
+    "app.stopped" : {
+      "comment" : "Title where a window can't show its content because the user turned Flock off",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Flock je zastavený"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Flock is stopped"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Flock está detenido"
           }
         }
       }
@@ -6220,28 +6289,6 @@
         }
       }
     },
-    "menu.quit_flock_bar" : {
-      "localizations" : {
-        "cs" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ukončit Flock Bar"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Quit Flock Bar"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Salir de Flock Bar"
-          }
-        }
-      }
-    },
     "menu.restart" : {
       "localizations" : {
         "cs" : {
@@ -6485,6 +6532,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sin configurar"
+          }
+        }
+      }
+    },
+    "menu.status.stopped" : {
+      "comment" : "Flock's state after the user turned it off (the switch, Quit or `flock stop`)",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zastaveno"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stopped"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Detenido"
           }
         }
       }
@@ -10814,19 +10884,19 @@
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pro změnu nastavení spusťte démona."
+            "value" : "Pro změnu nastavení spusťte Flock."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Start the daemon to change its settings."
+            "value" : "Start Flock to change its settings."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Inicia el demonio para cambiar sus ajustes."
+            "value" : "Inicia Flock para cambiar sus ajustes."
           }
         }
       }

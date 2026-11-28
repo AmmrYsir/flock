@@ -12,6 +12,9 @@ public enum FlockPaths {
 
     public static var apiJSON: URL { root.appendingPathComponent("api.json") }
     public static var flockBinary: URL { root.appendingPathComponent("bin/flock") }
+    /// Exists while the user has Flock stopped (`flock stop`, the panel's switch, Quit): a daemon
+    /// that doesn't answer is then off, not broken.
+    public static var stopped: URL { root.appendingPathComponent("stopped") }
 }
 
 /// Contents of api.json, written by the daemon.

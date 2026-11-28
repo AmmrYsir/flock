@@ -64,7 +64,9 @@ type daemon struct {
 	root      string
 	version   string
 	startedAt time.Time
-	procs     *supervisor.Supervisor
+	// stop ends Run, as a termination signal does (see Shutdown).
+	stop  context.CancelFunc
+	procs *supervisor.Supervisor
 
 	// reloadMu serialises reloads (API requests and the retry loop); mutateMu serialises config edits.
 	reloadMu sync.Mutex
@@ -287,7 +289,9 @@ func Run(ctx context.Context, cfg Config) error {
 		return err
 	}
 
-	d := &daemon{root: cfg.Root, version: cfg.Version, startedAt: time.Now(), procs: supervisor.New(), leaves: certs.NewLeaves(), restarts: map[string]int{},
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	d := &daemon{root: cfg.Root, version: cfg.Version, startedAt: time.Now(), stop: stop, procs: supervisor.New(), leaves: certs.NewLeaves(), restarts: map[string]int{},
 		reverbRestarts: map[string]int{}}
 	defer d.shutdown()
 
@@ -350,7 +354,14 @@ func Run(ctx context.Context, cfg Config) error {
 	} else {
 		tcpServer := &http.Server{Handler: api.NewHandler(d, tcp.token), ReadHeaderTimeout: 5 * time.Second}
 		go func() { _ = tcpServer.Serve(tcp.ln) }()
-		defer tcpServer.Close()
+		// Answers first: a shutdown asked for over this listener still gets its reply.
+		defer func() {
+			drain, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if tcpServer.Shutdown(drain) != nil {
+				_ = tcpServer.Close()
+			}
+		}()
 		defer os.Remove(api.InfoFile(d.root))
 	}
 
@@ -511,6 +522,9 @@ func (d *daemon) breakpointsChanged() bool {
 
 // Reload implements api.Backend.
 func (d *daemon) Reload() error { return d.reload() }
+
+// Shutdown implements api.Backend: Run stops everything and returns, and the daemon exits cleanly.
+func (d *daemon) Shutdown() { d.stop() }
 
 // Root implements api.Backend.
 func (d *daemon) Root() string { return d.root }
