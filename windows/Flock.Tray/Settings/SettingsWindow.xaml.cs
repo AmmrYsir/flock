@@ -157,9 +157,9 @@ internal sealed partial class SettingsWindow : FlockWindow
         // What needs the daemon can't be opened while it doesn't run.
         foreach (var item in Navigation.MenuItems.OfType<NavigationViewItem>())
         {
-            if (item.Tag is string tag && Enum.TryParse<SettingsPane>(tag, out var pane))
+            if (item.Tag is string tag && Enum.TryParse<SettingsPane>(tag, out var itemPane))
             {
-                item.IsEnabled = IsAvailable(pane);
+                item.IsEnabled = IsAvailable(itemPane);
             }
         }
         // A pane that shows without the daemon says that Flock doesn't run, with the button that starts it.
