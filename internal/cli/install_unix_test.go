@@ -4,9 +4,13 @@ package cli
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 )
+
+// The tests don't ask the machine's zsh where .zshrc is: /etc/zshenv could move it.
+func init() { zshDotDir = func() string { return "" } }
 
 // `flk` runs the same binary as `flock`, and a second install replaces the link.
 func TestWriteShimsLinksAliases(t *testing.T) {
@@ -45,5 +49,58 @@ func TestProfilePathIgnoresMissingZDOTDIR(t *testing.T) {
 	}
 	if got, want := profilePath(home, ".zshrc"), filepath.Join(zdotdir, ".zshrc"); got != want {
 		t.Fatalf("existing ZDOTDIR: got %s, want %s", got, want)
+	}
+}
+
+// Without ZDOTDIR in the environment, as in an install started by the app, zsh's own answer is
+// used, and a wrong one is ignored like a wrong variable.
+func TestProfilePathAsksZsh(t *testing.T) {
+	home := t.TempDir()
+	zdotdir := filepath.Join(home, "zsh")
+	if err := os.Mkdir(zdotdir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ZDOTDIR", "")
+	answer := zdotdir
+	old := zshDotDir
+	t.Cleanup(func() { zshDotDir = old })
+	zshDotDir = func() string { return answer }
+
+	if got, want := profilePath(home, ".zshrc"), filepath.Join(zdotdir, ".zshrc"); got != want {
+		t.Fatalf("got %s, want %s", got, want)
+	}
+	if got, want := profilePath(home, ".bashrc"), filepath.Join(home, ".bashrc"); got != want {
+		t.Fatalf("got %s, want %s", got, want)
+	}
+	answer = filepath.Join(home, "missing")
+	if got, want := profilePath(home, ".zshrc"), filepath.Join(home, ".zshrc"); got != want {
+		t.Fatalf("missing directory: got %s, want %s", got, want)
+	}
+	// The variable wins when it is set.
+	other := filepath.Join(home, "other")
+	if err := os.Mkdir(other, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ZDOTDIR", other)
+	answer = zdotdir
+	if got, want := profilePath(home, ".zshrc"), filepath.Join(other, ".zshrc"); got != want {
+		t.Fatalf("with ZDOTDIR: got %s, want %s", got, want)
+	}
+}
+
+// zsh reports a ZDOTDIR that .zshenv sets without exporting it, whatever else .zshenv prints.
+func TestAskZsh(t *testing.T) {
+	if _, err := exec.LookPath("zsh"); err != nil {
+		t.Skip("no zsh")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("ZDOTDIR", "")
+	os.Unsetenv("ZDOTDIR") // zsh takes an empty one as the root directory
+	if err := os.WriteFile(filepath.Join(home, ".zshenv"), []byte("echo hello\nZDOTDIR=$HOME/zsh\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := askZsh(), filepath.Join(home, "zsh"); got != want {
+		t.Fatalf("got %q, want %q", got, want)
 	}
 }

@@ -3,11 +3,14 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 func exeName(name string) string { return name }
@@ -51,12 +54,42 @@ func removeAfterExit(string) bool { return false }
 // relative XDG_* dir, and so is one that is not an existing directory, so that install does not
 // fail where it used to write ~/.zshrc.
 func profilePath(home, name string) string {
-	if dir := os.Getenv("ZDOTDIR"); name == ".zshrc" && filepath.IsAbs(dir) {
+	if name != ".zshrc" {
+		return filepath.Join(home, name)
+	}
+	dir := os.Getenv("ZDOTDIR")
+	if dir == "" {
+		dir = zshDotDir()
+	}
+	if filepath.IsAbs(dir) {
 		if fi, err := os.Stat(dir); err == nil && fi.IsDir() {
 			return filepath.Join(dir, name)
 		}
 	}
 	return filepath.Join(home, name)
+}
+
+// zshDotDir is askZsh, replaced in tests.
+var zshDotDir = askZsh
+
+// askZsh asks zsh for the ZDOTDIR it reads .zshrc from, for when the variable is not in the
+// environment: the apps are not started from a shell, and .zshenv can set it without exporting
+// it. A zsh running a command reads only .zshenv, which is where ZDOTDIR has to be set to move
+// .zshrc. The last line counts, as .zshenv may print something itself. Empty when there is no
+// zsh or it does not answer in time.
+func askZsh() string {
+	zsh, err := exec.LookPath("zsh")
+	if err != nil {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, zsh, "-c", `print -r -- "$ZDOTDIR"`).Output()
+	if err != nil {
+		return ""
+	}
+	lines := strings.Split(strings.TrimRight(string(out), "\n"), "\n")
+	return lines[len(lines)-1]
 }
 
 // profileFiles is every file removeFromShellProfiles cleans for the profiles names: each one's
