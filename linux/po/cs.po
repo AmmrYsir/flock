@@ -94,6 +94,9 @@ msgstr "Ukončete {app}"
 msgid "app.copy_database"
 msgstr "kopie"
 
+msgid "app.could_not_be_stopped"
+msgstr "Flock se nepodařilo zastavit"
+
 msgid "app.could_not_relaunch"
 msgstr "Flock se nepodařilo znovu spustit: {error}"
 
@@ -123,6 +126,9 @@ msgstr "Flock neběží"
 
 msgid "app.program_uses_ports"
 msgstr "{program} používá {ports}."
+
+msgid "app.quit_anyway"
+msgstr "Přesto ukončit"
 
 msgid "app.running_version"
 msgstr "Běží · {version}"

@@ -78,23 +78,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// and kept, because the label can appear before or after the launch's Apple event arrives.
     private(set) static var pendingMain = false
 
-    /// Stops the daemon and everything it runs (AppModel.stopForQuit).
-    static var stopFlock: (@MainActor () async -> Void)?
+    /// Stops the daemon and everything it runs, and says why if it couldn't (AppModel.stopForQuit).
+    static var stopFlock: (@MainActor () async -> String?)?
 
     /// Set before the app quits only to start again (an update, another language): Flock keeps running.
     static var keepsFlockRunning = false
 
     /// Quitting Flock stops it, as quitting other local environments does: the daemon, the sites
     /// and the databases. Not when macOS ends the session (log out, restart, shut down): Flock is
-    /// then still on at the next login. The quit waits for the daemon to stop its services.
+    /// then still on at the next login. The quit waits for the daemon to stop its services, and
+    /// asks before it leaves a Flock running that could not be stopped.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         let sessionEnds = NSAppleEventManager.shared().currentAppleEvent?.attributeDescriptor(forKeyword: kAEQuitReason) != nil
         guard !Self.keepsFlockRunning, !sessionEnds, let stop = Self.stopFlock else {
             return .terminateNow
         }
         Task {
-            await stop()
-            sender.reply(toApplicationShouldTerminate: true)
+            guard let problem = await stop() else {
+                sender.reply(toApplicationShouldTerminate: true)
+                return
+            }
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = String(localized: "app.could_not_be_stopped")
+            alert.informativeText = problem
+            alert.addButton(withTitle: String(localized: "app.quit_anyway"))
+            alert.addButton(withTitle: String(localized: "common.cancel"))
+            NSApp.activate()
+            sender.reply(toApplicationShouldTerminate: alert.runModal() == .alertFirstButtonReturn)
         }
         return .terminateLater
     }

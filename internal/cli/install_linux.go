@@ -343,6 +343,17 @@ func uninstallService() error {
 	return systemctl("stop", unitName(name))
 }
 
+// serviceUnloaded reports whether systemd doesn't run the unit (nor starts it), so no daemon is starting.
+func serviceUnloaded() bool {
+	name, err := serviceUser()
+	if err != nil {
+		return false
+	}
+	out, _ := exec.Command("systemctl", "is-active", unitName(name)).Output()
+	state := strings.TrimSpace(string(out))
+	return state == "inactive" || state == "failed"
+}
+
 // stopDaemon makes systemd stop the daemon (it asks the daemon to end, which stops its services)
 // until restartService starts it.
 func stopDaemon() error {

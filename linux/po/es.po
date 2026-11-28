@@ -94,6 +94,9 @@ msgstr "Cierra {app}"
 msgid "app.copy_database"
 msgstr "copia"
 
+msgid "app.could_not_be_stopped"
+msgstr "No se pudo detener Flock"
+
 msgid "app.could_not_relaunch"
 msgstr "No se pudo volver a abrir Flock: {error}"
 
@@ -122,6 +125,9 @@ msgstr "Flock no está en ejecución"
 
 msgid "app.program_uses_ports"
 msgstr "{program} usa {ports}."
+
+msgid "app.quit_anyway"
+msgstr "Salir de todos modos"
 
 msgid "app.running_version"
 msgstr "En ejecución · {version}"

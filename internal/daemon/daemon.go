@@ -354,7 +354,14 @@ func Run(ctx context.Context, cfg Config) error {
 	} else {
 		tcpServer := &http.Server{Handler: api.NewHandler(d, tcp.token), ReadHeaderTimeout: 5 * time.Second}
 		go func() { _ = tcpServer.Serve(tcp.ln) }()
-		defer tcpServer.Close()
+		// Answers first: a shutdown asked for over this listener still gets its reply.
+		defer func() {
+			drain, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if tcpServer.Shutdown(drain) != nil {
+				_ = tcpServer.Close()
+			}
+		}()
 		defer os.Remove(api.InfoFile(d.root))
 	}
 

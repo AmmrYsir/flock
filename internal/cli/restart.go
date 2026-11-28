@@ -43,7 +43,7 @@ func newRestartCommand() *cobra.Command {
 			}
 
 			// Wait for a new daemon (different PID) to answer.
-			deadline, again := time.Now().Add(20*time.Second), time.Now().Add(6*time.Second)
+			deadline, again := time.Now().Add(20*time.Second), time.Now().Add(2*time.Second)
 			for time.Now().Before(deadline) {
 				st, err := s.client().Status(cmd.Context())
 				if err == nil && st.PID != before.PID {
@@ -58,7 +58,9 @@ func newRestartCommand() *cobra.Command {
 				}
 				// A daemon the system started just before (at login) may have seen Flock stopped and
 				// taken itself out of the service manager after this command started it: once more.
-				if err != nil && !again.IsZero() && time.Now().After(again) {
+				// Not while the service runs: a daemon answers only after its first reload, which can
+				// take a while.
+				if err != nil && !again.IsZero() && time.Now().After(again) && serviceUnloaded() {
 					again = time.Time{}
 					if err := restartService(); err != nil {
 						return err

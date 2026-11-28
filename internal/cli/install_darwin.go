@@ -505,6 +505,11 @@ func stayStopped(root string) {
 	_ = exec.Command("launchctl", "bootout", "gui/"+strconv.Itoa(os.Getuid())+"/"+launchLabel).Run()
 }
 
+// serviceUnloaded reports whether launchd doesn't have the agent, so no daemon is starting.
+func serviceUnloaded() bool {
+	return exec.Command("launchctl", "print", "gui/"+strconv.Itoa(os.Getuid())+"/"+launchLabel).Run() != nil
+}
+
 // stopDaemon unloads the agent, which stops the daemon and everything it runs (launchd asks the
 // daemon to end, and it stops its services), until restartService loads it again.
 func stopDaemon() error {

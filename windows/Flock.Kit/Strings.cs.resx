@@ -154,6 +154,9 @@
     <data name="App_Conflict_Uses" xml:space="preserve">
         <value>používá {0}</value>
     </data>
+    <data name="App_CouldNotBeStopped" xml:space="preserve">
+        <value>Flock se nepodařilo zastavit</value>
+    </data>
     <data name="App_CouldNotOpen" xml:space="preserve">
         <value>Tuto položku se nepodařilo otevřít.</value>
     </data>
@@ -203,6 +206,11 @@ Podrobnosti najdete v %LocalAppData%\Flock\tray.log.</value>
     </data>
     <data name="App_OutcomeUnknown" xml:space="preserve">
         <value>Spojení selhalo. Změna se možná provedla; před dalším pokusem obnovte její stav.</value>
+    </data>
+    <data name="App_QuitAnywayQuestion" xml:space="preserve">
+        <value>{0}
+
+Chcete aplikaci přesto ukončit? Flock poběží dál.</value>
     </data>
     <data name="App_Stopped" xml:space="preserve">
         <value>Flock je zastavený</value>

@@ -97,12 +97,13 @@ final class AppModel {
                 await updateInstallation()
             }
             // Starting the app starts Flock: quitting it stopped the daemon, and so did the switch.
-            if !needsSetup, Self.flockIsStopped {
+            // Not once the user quits (during the update): the stop that wrote the file is this run's.
+            if !needsSetup, !isQuitting, Self.flockIsStopped {
                 await start()
             }
         }
         updater.start()
-        AppDelegate.stopFlock = { [weak self] in await self?.stopForQuit() }
+        AppDelegate.stopFlock = { [weak self] in await self?.stopForQuit() ?? nil }
     }
 
     var isRunning: Bool { status != nil }
@@ -243,14 +244,30 @@ final class AppModel {
         await run("stop")
     }
 
-    /// Quitting Flock stops the daemon and everything it runs, as the switch does. Not before the
-    /// setup, when there is nothing to stop.
-    func stopForQuit() async {
-        guard !needsSetup, FileManager.default.fileExists(atPath: FlockPaths.flockBinary.path) else { return }
-        await run("stop")
+    /// The user is quitting: nothing starts Flock any more.
+    private var isQuitting = false
+
+    /// Quitting Flock stops the daemon and everything it runs, as the switch does; the answer is why
+    /// it could not be stopped, nil when it was. Not before the setup, when there is nothing to stop,
+    /// but during it: `flock install` starts the daemon before its last steps.
+    func stopForQuit() async -> String? {
+        guard !needsSetup || isSettingUp, FileManager.default.fileExists(atPath: FlockPaths.flockBinary.path) else { return nil }
+        isQuitting = true
+        // A start or restart that runs finishes first; stopping beside it could leave Flock running.
+        while isRestarting {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        if await run("stop") {
+            return nil
+        }
+        // The quit may be cancelled: Flock is used on.
+        isQuitting = false
+        return actionError ?? String(localized: "app.not_running")
     }
 
-    private func run(_ command: String) async {
+    /// Whether the command succeeded; actionError says why not.
+    @discardableResult
+    private func run(_ command: String) async -> Bool {
         isRestarting = true
         defer { isRestarting = false }
 
@@ -259,11 +276,12 @@ final class AppModel {
             actionError = needsSetup
                 ? String(localized: "app.flock_is_not_set_up")
                 : String(localized: "app.flock_is_not_installed_for \(binary.path)")
-            return
+            return false
         }
         let result = await Installation.run(binary, [command])
         actionError = result.ok ? nil : result.output
         await refresh()
+        return result.ok
     }
 
     /// Runs the bundled `flock install` after the app was updated. It restarts the daemon; macOS

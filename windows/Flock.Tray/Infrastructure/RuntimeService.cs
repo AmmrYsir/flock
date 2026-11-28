@@ -202,17 +202,42 @@ public sealed class RuntimeService
         {
             await Task.Delay(TimeSpan.FromMilliseconds(500));
         }
-        if (!NeedsSetup && File.Exists(FlockPaths.Stopped))
+        // Not once the user quits (during the update): the stop that wrote the file is this run's.
+        if (!NeedsSetup && !quitting && File.Exists(FlockPaths.Stopped))
         {
             await StartAsync();
         }
     }
 
-    private async Task RunLifecycleAsync(string command, string error)
+    /// <summary>The user is quitting: nothing starts Flock any more.</summary>
+    private bool quitting;
+
+    /// <summary>
+    /// Stops Flock for the user's Quit; the answer is why it could not be stopped, null when it was.
+    /// A start or restart that runs finishes first: stopping beside it would be ignored.
+    /// </summary>
+    public async Task<string?> StopForQuitAsync()
+    {
+        quitting = true;
+        while (operations.IsRunning("lifecycle"))
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(100));
+        }
+        if (await RunLifecycleAsync("stop", Strings.App_CouldNotStop))
+        {
+            return null;
+        }
+        // The quit may be cancelled: Flock is used on.
+        quitting = false;
+        return ActionError ?? Localization.Format(Strings.App_CouldNotStop, FlockPaths.FlockBinary);
+    }
+
+    /// <summary>Whether the command ran and succeeded; one that comes while another runs is ignored.</summary>
+    private async Task<bool> RunLifecycleAsync(string command, string error)
     {
         if (operations.IsRunning("lifecycle"))
         {
-            return;
+            return false;
         }
         IsRestarting = true;
         NotifyChanged();
@@ -236,6 +261,7 @@ public sealed class RuntimeService
         {
             await RefreshAsync();
         }
+        return outcome is OperationOutcome.Succeeded;
     }
 
     public ShellLaunchResult Open(string target) => ReportShellResult(shell.Open(target));

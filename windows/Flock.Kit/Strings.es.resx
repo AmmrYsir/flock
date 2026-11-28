@@ -154,6 +154,9 @@
     <data name="App_Conflict_Uses" xml:space="preserve">
         <value>usa {0}</value>
     </data>
+    <data name="App_CouldNotBeStopped" xml:space="preserve">
+        <value>No se pudo detener Flock</value>
+    </data>
     <data name="App_CouldNotOpen" xml:space="preserve">
         <value>No se pudo abrir este elemento.</value>
     </data>
@@ -203,6 +206,11 @@ Encontrarás los detalles en %LocalAppData%\Flock\tray.log.</value>
     </data>
     <data name="App_OutcomeUnknown" xml:space="preserve">
         <value>La conexión falló. Es posible que el cambio se haya completado; actualiza su estado antes de volver a intentarlo.</value>
+    </data>
+    <data name="App_QuitAnywayQuestion" xml:space="preserve">
+        <value>{0}
+
+¿Salir de la aplicación de todos modos? Flock seguirá en ejecución.</value>
     </data>
     <data name="App_Stopped" xml:space="preserve">
         <value>Flock está detenido</value>

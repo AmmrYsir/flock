@@ -161,6 +161,10 @@
         <value>uses {0}</value>
         <comment>{0}: the ports ("port 80 (HTTP) and port 443 (HTTPS)")</comment>
     </data>
+    <data name="App_CouldNotBeStopped" xml:space="preserve">
+        <value>Flock could not be stopped</value>
+        <comment>Title of the question asked when quitting Flock couldn't stop it</comment>
+    </data>
     <data name="App_CouldNotOpen" xml:space="preserve">
         <value>Could not open this item.</value>
     </data>
@@ -217,6 +221,12 @@ Details are in %LocalAppData%\Flock\tray.log.</value>
     </data>
     <data name="App_OutcomeUnknown" xml:space="preserve">
         <value>The connection failed. The change may have completed; refresh its state before retrying.</value>
+    </data>
+    <data name="App_QuitAnywayQuestion" xml:space="preserve">
+        <value>{0}
+
+Quit the app anyway? Flock keeps running.</value>
+        <comment>{0}: why Flock could not be stopped</comment>
     </data>
     <data name="App_Stopped" xml:space="preserve">
         <value>Flock is stopped</value>

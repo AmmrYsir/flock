@@ -326,8 +326,17 @@ func TestRemovesStaleSocket(t *testing.T) {
 
 func TestShutdownRequestEndsTheDaemonCleanly(t *testing.T) {
 	root, _ := testRoot(t, nil)
-	done := make(chan error, 1)
-	go func() { done <- Run(context.Background(), Config{Root: root, Version: "dev"}) }()
+	ctx, cancel := context.WithCancel(context.Background())
+	done, exited := make(chan error, 1), make(chan struct{})
+	go func() {
+		done <- Run(ctx, Config{Root: root, Version: "dev"})
+		close(exited)
+	}()
+	// Also when the test fails before the daemon has stopped.
+	t.Cleanup(func() {
+		cancel()
+		<-exited
+	})
 
 	client := api.NewClient(paths.Socket(root))
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {

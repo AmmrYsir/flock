@@ -533,6 +533,10 @@ func shutDownDaemon(root string) bool {
 	return err == nil && event == windows.WAIT_OBJECT_0
 }
 
+// serviceUnloaded: a stopped Flock's watchdog just ends, and restartService waits for a daemon of
+// before to be gone, so there is nothing to start a second time.
+func serviceUnloaded() bool { return false }
+
 // stayStopped: the watchdog ends when the daemon exits cleanly, and the task with it.
 func stayStopped(string) {}
 

@@ -27,6 +27,8 @@ pub struct AppModel {
     action_error: RefCell<Option<String>>,
     needs_setup: Cell<bool>,
     restarting: Cell<bool>,
+    /// What to do once the command that runs is done: the user's Quit, which must stop Flock.
+    after_command: RefCell<Option<Box<dyn FnOnce()>>>,
     polling: Cell<bool>,
     /// A flock:// link the pane it opened asks about once its data is loaded.
     link: RefCell<Option<Link>>,
@@ -168,22 +170,28 @@ impl AppModel {
 
     /// Runs `flock restart`, which also starts a stopped daemon.
     pub fn restart(self: &Rc<Self>) {
-        self.lifecycle("restart", || {});
+        self.lifecycle("restart", |_| {});
     }
 
     /// Runs `flock start` after `stop`.
     pub fn start(self: &Rc<Self>) {
-        self.lifecycle("start", || {});
+        self.lifecycle("start", |_| {});
     }
 
     /// Runs `flock stop`: the daemon and everything it runs stop until `start`, also over a restart
     /// of the computer.
     pub fn stop(self: &Rc<Self>) {
-        self.lifecycle("stop", || {});
+        self.lifecycle("stop", |_| {});
     }
 
-    /// Stops Flock for the user's Quit, then calls done (also when it could not be stopped).
-    pub fn stop_then(self: &Rc<Self>, done: impl FnOnce() + 'static) {
+    /// Stops Flock for the user's Quit, then calls done with why it could not be stopped (None when
+    /// it was). A start or restart that runs finishes first: Quit must not leave Flock running.
+    pub fn stop_then(self: &Rc<Self>, done: impl FnOnce(Option<String>) + 'static) {
+        if self.restarting.get() {
+            let this = self.clone();
+            self.after_command.replace(Some(Box::new(move || this.stop_then(done))));
+            return;
+        }
         self.lifecycle("stop", done);
     }
 
@@ -195,10 +203,10 @@ impl AppModel {
     }
 
     /// Runs one command at a time, like the Windows tray: one that comes while another runs is
-    /// ignored (done is still called).
-    fn lifecycle(self: &Rc<Self>, command: &'static str, done: impl FnOnce() + 'static) {
+    /// ignored. done gets the command's error, None when it succeeded or was ignored.
+    fn lifecycle(self: &Rc<Self>, command: &'static str, done: impl FnOnce(Option<String>) + 'static) {
         if self.restarting.replace(true) {
-            done();
+            done(None);
             return;
         }
         self.changed();
@@ -206,10 +214,14 @@ impl AppModel {
         glib::spawn_future_local(async move {
             let out = gio::spawn_blocking(move || installation::run(&[command])).await.expect("flock command");
             this.restarting.set(false);
-            this.action_error.replace(if out.ok { None } else { Some(out.text) });
+            let error = if out.ok { None } else { Some(out.text) };
+            this.action_error.replace(error.clone());
             this.changed();
             this.refresh();
-            done();
+            done(error);
+            if let Some(next) = this.after_command.take() {
+                next();
+            }
         });
     }
 

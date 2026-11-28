@@ -333,9 +333,25 @@ fn quit_flock(app: &adw::Application, model: &Rc<model::AppModel>) {
     // The app stays until `flock stop` is done, also with every window closed.
     let guard = app.hold();
     let app = app.clone();
-    model.stop_then(move || {
-        drop(guard);
-        app.quit();
+    model.stop_then(move |error| {
+        let Some(error) = error else {
+            drop(guard);
+            app.quit();
+            return;
+        };
+        // Flock could not be stopped: ask before leaving it running.
+        let dialog = adw::AlertDialog::new(Some(tr!("app.could_not_be_stopped")), Some(&error));
+        dialog.add_response("cancel", tr!("common.cancel"));
+        dialog.add_response("quit", tr!("app.quit_anyway"));
+        dialog.set_response_appearance("quit", adw::ResponseAppearance::Destructive);
+        let (quitting, guard) = (app.clone(), RefCell::new(Some(guard)));
+        dialog.connect_response(None, move |_, response| {
+            guard.take();
+            if response == "quit" {
+                quitting.quit();
+            }
+        });
+        dialog.present(app.active_window().as_ref());
     });
 }
 

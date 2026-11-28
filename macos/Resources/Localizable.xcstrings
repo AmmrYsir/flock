@@ -730,6 +730,29 @@
         }
       }
     },
+    "app.could_not_be_stopped" : {
+      "comment" : "Title of the question asked when quitting Flock couldn't stop it",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Flock se nepodařilo zastavit"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Flock could not be stopped"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo detener Flock"
+          }
+        }
+      }
+    },
     "app.could_not_run %@ %@" : {
       "comment" : "{0}: the program, {1}: the error",
       "localizations" : {
@@ -952,6 +975,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$@ usa %2$@."
+          }
+        }
+      }
+    },
+    "app.quit_anyway" : {
+      "comment" : "Button: quit the app although Flock keeps running",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Přesto ukončit"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quit Anyway"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Salir de todos modos"
           }
         }
       }

@@ -96,6 +96,10 @@ msgstr "Quit {app}"
 msgid "app.copy_database"
 msgstr "copy"
 
+#. Title of the question asked when quitting Flock couldn't stop it
+msgid "app.could_not_be_stopped"
+msgstr "Flock could not be stopped"
+
 #. {error}: why
 msgid "app.could_not_relaunch"
 msgstr "Could not relaunch Flock: {error}"
@@ -126,6 +130,10 @@ msgstr "Flock is not running"
 
 msgid "app.program_uses_ports"
 msgstr "{program} uses {ports}."
+
+#. Button: quit the app although Flock keeps running
+msgid "app.quit_anyway"
+msgstr "Quit Anyway"
 
 msgid "app.running_version"
 msgstr "Running · {version}"

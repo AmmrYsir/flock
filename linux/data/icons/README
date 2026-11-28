@@ -6,7 +6,10 @@ Flock's icons for Linux, installed into /usr/share/icons/hicolor by the packages
   Windows and macOS (design/icongen): ember for a warning, grey while Flock is stopped, red when
   it should run and doesn't. GNOME recolors -symbolic icons for its top bar (the dots by their
   warning and error classes; the grey one is the text color at half strength), KDE through the
-  ColorScheme-Text class.
+  ColorScheme-Text class. The ones with a dot are one path with the logomark's cut-outs as holes,
+  traced from the logomark: a bar that recolors an icon through its alpha channel (the Quickshell
+  tray of Omarchy) draws an icon that uses an SVG mask as a solid square, and Qt ignores clip
+  paths, so neither can carry the cut-outs.
 - symbolic/apps/dev.flock.Flock-sites-symbolic.svg: the globe for sites (Sites pane, Logs,
   setup). Themes draw web-browser-symbolic as different things or not at all (GTK then shows its
   red missing-image icon), so the app ships its own.

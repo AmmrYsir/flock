@@ -469,13 +469,20 @@ public sealed partial class App : Application
     {
         if (!State.NeedsSetup)
         {
+            string? problem;
             try
             {
-                await State.StopAsync();
+                problem = await State.StopForQuitAsync();
             }
             catch (Exception error)
             {
                 Log(error);
+                problem = error.Message;
+            }
+            // Flock could not be stopped: ask before leaving it running.
+            if (problem is not null && !Native.Confirm(Strings.App_CouldNotBeStopped, Localization.Format(Strings.App_QuitAnywayQuestion, problem)))
+            {
+                return;
             }
         }
         await QuitAsync();
