@@ -27,6 +27,8 @@ pub struct AppModel {
     action_error: RefCell<Option<String>>,
     needs_setup: Cell<bool>,
     restarting: Cell<bool>,
+    /// The user is quitting: nothing starts Flock any more.
+    quitting: Cell<bool>,
     /// What to do once the command that runs is done: the user's Quit, which must stop Flock.
     after_command: RefCell<Option<Box<dyn FnOnce()>>>,
     polling: Cell<bool>,
@@ -178,8 +180,8 @@ impl AppModel {
         self.lifecycle("start", |_| {});
     }
 
-    /// Runs `flock stop`: the daemon and everything it runs stop until `start`, also over a restart
-    /// of the computer.
+    /// Runs `flock stop`: the daemon and everything it runs stop until `start` or until the app is
+    /// opened again (also at login, when it opens then).
     pub fn stop(self: &Rc<Self>) {
         self.lifecycle("stop", |_| {});
     }
@@ -192,7 +194,13 @@ impl AppModel {
             self.after_command.replace(Some(Box::new(move || this.stop_then(done))));
             return;
         }
-        self.lifecycle("stop", done);
+        self.quitting.set(true);
+        let this = self.clone();
+        self.lifecycle("stop", move |error| {
+            // The quit may be cancelled when Flock could not be stopped: it is used on.
+            this.quitting.set(error.is_none());
+            done(error);
+        });
     }
 
     /// Starting the app starts Flock: quitting it stopped the daemon, and so did the switch.
@@ -205,6 +213,11 @@ impl AppModel {
     /// Runs one command at a time, like the Windows tray: one that comes while another runs is
     /// ignored. done gets the command's error, None when it succeeded or was ignored.
     fn lifecycle(self: &Rc<Self>, command: &'static str, done: impl FnOnce(Option<String>) + 'static) {
+        // Once the user quits, only the stop runs: a start beside it would leave Flock running.
+        if self.quitting.get() && command != "stop" {
+            done(None);
+            return;
+        }
         if self.restarting.replace(true) {
             done(None);
             return;

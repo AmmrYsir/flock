@@ -110,6 +110,6 @@ Switch off the switch at the top of the Flock panel, and switch it on to start F
 Run `flock stop`, and `flock start` to start Flock again.
 :::
 
-A stopped Flock stays stopped, also after a login or a restart of the computer, until you start it again or open the Flock app. Flock's icon shows its state with a dot: none while it runs, orange when something needs attention, grey while it is stopped, and red when it should run and doesn't.
+A stopped Flock stays stopped until you start it again or open the Flock app. If the Flock app opens at login, that starts Flock too. Flock's icon shows its state with a dot: none while it runs, orange when something needs attention, grey while it is stopped, and red when it should run and doesn't.
 
 On Linux without Flock's icon in the top bar, closing the window quits the app only, and Flock keeps running.

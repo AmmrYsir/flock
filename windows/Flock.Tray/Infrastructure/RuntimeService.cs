@@ -184,12 +184,13 @@ public sealed class RuntimeService
         NotifyChanged();
     }
 
-    public Task RestartAsync() => RunLifecycleAsync("restart", Strings.App_CouldNotRestart);
+    // Once the user quits, only the stop runs: a start beside it would leave Flock running.
+    public Task RestartAsync() => quitting ? Task.CompletedTask : RunLifecycleAsync("restart", Strings.App_CouldNotRestart);
 
     /// <summary>Starts the daemon after <see cref="StopAsync" />.</summary>
-    public Task StartAsync() => RunLifecycleAsync("start", Strings.App_CouldNotStart);
+    public Task StartAsync() => quitting ? Task.CompletedTask : RunLifecycleAsync("start", Strings.App_CouldNotStart);
 
-    /// <summary>Stops the daemon and everything it runs until <see cref="StartAsync" />, also over a sign-in.</summary>
+    /// <summary>Stops the daemon and everything it runs until <see cref="StartAsync" /> or until the app is opened again (also at sign-in, when it opens then).</summary>
     public Task StopAsync() => RunLifecycleAsync("stop", Strings.App_CouldNotStop);
 
     /// <summary>
@@ -219,7 +220,8 @@ public sealed class RuntimeService
     public async Task<string?> StopForQuitAsync()
     {
         quitting = true;
-        while (operations.IsRunning("lifecycle"))
+        // Also an update's `flock install`, which could start the daemon after the stop.
+        while (operations.IsRunning("lifecycle") || IsUpdating)
         {
             await Task.Delay(TimeSpan.FromMilliseconds(100));
         }

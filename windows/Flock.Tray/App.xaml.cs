@@ -137,8 +137,12 @@ public sealed partial class App : Application
             {
                 host.StartUpdateInstallation();
             }
-            _ = State.StartIfStoppedAsync();
             var arguments = Environment.GetCommandLineArgs();
+            // Not for a restart of the app only (another language): a stopped Flock stays stopped over it.
+            if (!arguments.Any(argument => argument.StartsWith(Program.RelaunchArgument, StringComparison.Ordinal)))
+            {
+                _ = State.StartIfStoppedAsync();
+            }
             if (arguments.FirstOrDefault(SecureLink.IsFlockLink) is { } link)
             {
                 OpenLink(link);

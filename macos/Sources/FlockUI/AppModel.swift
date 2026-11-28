@@ -91,6 +91,8 @@ final class AppModel {
         settings.onChange = { [weak self] in await self?.refresh() }
 
         isOff = Self.flockIsStopped
+        // A restart of the app only (another language, an update): a stopped Flock stays stopped over it.
+        let relaunched = AppDelegate.takeRelaunch()
         let update = !needsSetup && installation.needsUpdate(recorded: UserDefaults.standard.string(forKey: Self.installedFlockKey))
         Task {
             if update {
@@ -98,7 +100,7 @@ final class AppModel {
             }
             // Starting the app starts Flock: quitting it stopped the daemon, and so did the switch.
             // Not once the user quits (during the update): the stop that wrote the file is this run's.
-            if !needsSetup, !isQuitting, Self.flockIsStopped {
+            if !needsSetup, !isQuitting, !relaunched, Self.flockIsStopped {
                 await start()
             }
         }
@@ -229,17 +231,21 @@ final class AppModel {
         }
     }
 
-    /// Runs `flock restart` (which also starts a stopped daemon via launchd).
+    /// Runs `flock restart` (which also starts a stopped daemon via launchd). Not once the user
+    /// quits: a start beside the quit's stop would leave Flock running.
     func restart() async {
+        guard !isQuitting else { return }
         await run("restart")
     }
 
     /// Runs `flock start` after `stop`.
     func start() async {
+        guard !isQuitting else { return }
         await run("start")
     }
 
-    /// Runs `flock stop`: the daemon and everything it runs stop until `start`, also over a login.
+    /// Runs `flock stop`: the daemon and everything it runs stop until `start` or until the app is
+    /// opened again (also at login, when it opens then).
     func stop() async {
         await run("stop")
     }
@@ -253,8 +259,9 @@ final class AppModel {
     func stopForQuit() async -> String? {
         guard !needsSetup || isSettingUp, FileManager.default.fileExists(atPath: FlockPaths.flockBinary.path) else { return nil }
         isQuitting = true
-        // A start or restart that runs finishes first; stopping beside it could leave Flock running.
-        while isRestarting {
+        // A start or restart that runs finishes first, and an update's `flock install`: stopping
+        // beside them could leave Flock running.
+        while isRestarting || isUpdating {
             try? await Task.sleep(for: .milliseconds(100))
         }
         if await run("stop") {

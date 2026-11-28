@@ -186,6 +186,8 @@ fn main() -> glib::ExitCode {
     // --screenshot <file.png>: renders that window (else the main one) once it shows the status,
     // saves it and quits (development and the docs' screenshots).
     let background = args.iter().any(|a| a == "--background");
+    // A restart of the app only (app.relaunch): a stopped Flock stays stopped over it.
+    let relaunched = flag("--after").is_some();
     let open = flag("--open");
     let screenshot = flag("--screenshot").map(PathBuf::from);
 
@@ -207,7 +209,7 @@ fn main() -> glib::ExitCode {
         }
         let main = window::MainWindow::new(app, m.clone());
         m.start_polling();
-        if screenshot.is_none() {
+        if screenshot.is_none() && !relaunched {
             m.start_if_stopped();
         }
         w.main.replace(Some(main.clone()));

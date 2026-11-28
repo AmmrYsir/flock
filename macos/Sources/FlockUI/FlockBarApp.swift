@@ -81,8 +81,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Stops the daemon and everything it runs, and says why if it couldn't (AppModel.stopForQuit).
     static var stopFlock: (@MainActor () async -> String?)?
 
-    /// Set before the app quits only to start again (an update, another language): Flock keeps running.
-    static var keepsFlockRunning = false
+    /// Set before the app quits only to start again (an update, another language): Flock keeps
+    /// running, and one that is stopped stays stopped when the app is back (takeRelaunch).
+    static var keepsFlockRunning = false {
+        didSet {
+            if keepsFlockRunning {
+                UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: relaunchKey)
+            }
+        }
+    }
+
+    private static let relaunchKey = "relaunchingSince"
+
+    /// Whether this start is the second half of such a restart: asked for in the last minutes, and
+    /// only once (a restart that never came must not keep a later start from starting Flock).
+    static func takeRelaunch() -> Bool {
+        let since = UserDefaults.standard.double(forKey: relaunchKey)
+        UserDefaults.standard.removeObject(forKey: relaunchKey)
+        return since > 0 && Date().timeIntervalSince1970 - since < 300
+    }
 
     /// Quitting Flock stops it, as quitting other local environments does: the daemon, the sites
     /// and the databases. Not when macOS ends the session (log out, restart, shut down): Flock is
