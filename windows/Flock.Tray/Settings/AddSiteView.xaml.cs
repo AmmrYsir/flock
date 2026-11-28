@@ -1,3 +1,4 @@
+using Flock.Kit;
 using Microsoft.UI.Xaml.Controls;
 namespace Flock.Tray.Settings;
 
@@ -40,7 +41,7 @@ internal sealed partial class AddSiteView : UserControl
             typed = typed[..^(tld.Length + 1)];
         }
         ExplanationText.Text = typed.Length == 0
-            ? $"Flock serves it as {name}.{tld}, or as a domain of your choosing, like {name}.my-project.{tld}."
-            : $"Flock serves it as {typed}.{tld}.";
+            ? Localization.Format(Strings.Sites_AddSiteHelp, $"{name}.{tld}", $"{name}.my-project.{tld}")
+            : Localization.Format(Strings.Sites_AddSiteServedAs, $"{typed}.{tld}");
     }
 }
