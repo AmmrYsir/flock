@@ -4,7 +4,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="using:Flock.Tray"
     xmlns:l="using:Flock.Tray">
-    <Grid x:Name="WindowRoot" Padding="0,8,0,0">
+    <Grid x:Name="WindowRoot">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
@@ -85,12 +85,12 @@
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
                     <!-- General and About show without the daemon: the way to start it is here then. -->
-                    <InfoBar x:Name="StartBar" Grid.Row="0" Margin="36,0,36,16" Severity="Informational" IsClosable="False" IsOpen="False">
+                    <InfoBar x:Name="StartBar" Grid.Row="0" Margin="36,16,36,0" Severity="Informational" IsClosable="False" IsOpen="False">
                         <InfoBar.ActionButton>
                             <Button x:Name="StartBarButton" Content="{l:Loc Key=Menu_StartFlock}" Click="StartFromBar" Style="{StaticResource AccentButtonStyle}" />
                         </InfoBar.ActionButton>
                     </InfoBar>
-                    <StackPanel x:Name="PaneHeading" Grid.Row="1" Margin="36,0,36,20" Spacing="2">
+                    <StackPanel x:Name="PaneHeading" Grid.Row="1" Margin="36,16,36,20" Spacing="2">
                         <TextBlock x:Name="PaneTitle" Style="{StaticResource TitleTextBlockStyle}" />
                         <TextBlock x:Name="Subtitle" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                    TextWrapping="Wrap" />

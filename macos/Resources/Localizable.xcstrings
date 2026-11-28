@@ -11938,6 +11938,52 @@
         }
       }
     },
+    "sites.add_site_help %@ %@" : {
+      "comment" : "{domain}: the domain the folder gets by default, {example}: an example of another domain",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Flock ho bude obsluhovat jako %1$@, nebo jako doménu podle vašeho výběru, například %2$@."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Flock serves it as %1$@, or as a domain of your choosing, like %2$@."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Flock lo sirve como %1$@, o como un dominio de tu elección, por ejemplo %2$@."
+          }
+        }
+      }
+    },
+    "sites.add_site_title %@" : {
+      "comment" : "{folder}: the name of the chosen folder",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Přidat %@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Añadir %@"
+          }
+        }
+      }
+    },
     "sites.add_to_composer_json" : {
       "localizations" : {
         "cs" : {

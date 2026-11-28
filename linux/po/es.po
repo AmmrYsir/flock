@@ -1303,8 +1303,14 @@ msgstr "Añadir un proxy"
 msgid "sites.add_site"
 msgstr "Añadir sitio…"
 
+msgid "sites.add_site_help"
+msgstr "Flock lo sirve como {domain}, o como un dominio de tu elección, por ejemplo {example}."
+
 msgid "sites.add_site_linux"
 msgstr "Añadir sitio"
+
+msgid "sites.add_site_title"
+msgstr "Añadir {folder}"
 
 msgid "sites.add_to_composer_json"
 msgstr "Añadir a composer.json"
