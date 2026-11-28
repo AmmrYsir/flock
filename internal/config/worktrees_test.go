@@ -118,6 +118,31 @@ func TestAllSitesServesWorktreesUnderTheirSite(t *testing.T) {
 	}
 }
 
+func TestAWorktreeIsServedUnderItsSitesOwnDomain(t *testing.T) {
+	repo := filepath.Join(t.TempDir(), "filament")
+	addWorktree(t, repo, filepath.Join(t.TempDir(), "filament-auth"), "filament-auth", "ref: refs/heads/feature/auth")
+	addWorktree(t, repo, filepath.Join(t.TempDir(), "filament-auth-2"), "filament-auth-2", "ref: refs/heads/feature_auth")
+
+	cfg := Default()
+	site := Site{Path: repo}
+	if err := cfg.SetDomain(&site, "filament.ui-playground"); err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.Upsert(site); err != nil {
+		t.Fatal(err)
+	}
+
+	for name, domain := range map[string]string{
+		"feature-auth.filament-ui-playground":   "feature-auth.filament.ui-playground.test",
+		"feature-auth-2.filament-ui-playground": "feature-auth-2.filament.ui-playground.test",
+	} {
+		wt, ok := cfg.FindSite(name)
+		if !ok || cfg.Domain(wt) != domain {
+			t.Errorf("%s is served at %s, want %s (found: %v)", name, cfg.Domain(wt), domain, ok)
+		}
+	}
+}
+
 func TestAWorktreeWinsOverTheSameSubdomainOfItsSite(t *testing.T) {
 	dir := t.TempDir()
 	repo := filepath.Join(dir, "acme")

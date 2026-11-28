@@ -649,9 +649,13 @@ func (s *server) linkSite(ctx context.Context, _ *mcp.CallToolRequest, in linkSi
 		return nil, siteActionOut{}, err
 	}
 	name := config.SiteName(cmpOr(in.Name, filepath.Base(dir)))
+	// A domain names the site after it (see config.SetDomain), so that site is found by its folder and
+	// its domain: the folder alone may be another site's too.
+	domain := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(in.Domain)), ".")
 	for _, site := range st.Sites {
-		// A domain names the site after it (see config.SetDomain), so that site is found by its folder.
-		if in.Domain == "" && site.Name == name || in.Domain != "" && site.Path == dir {
+		tld, hasTLD := strings.CutPrefix(site.Domain, domain+".")
+		linked := site.Path == dir && (site.Domain == domain || hasTLD && !strings.Contains(tld, "."))
+		if in.Domain == "" && site.Name == name || in.Domain != "" && linked {
 			info := siteInfoOf(site)
 			msg := fmt.Sprintf("Linked: %s is served at %s.", dir, info.URL)
 			if info.Problem != "" {

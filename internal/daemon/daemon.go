@@ -714,7 +714,7 @@ func (d *daemon) reload() error {
 				d.procs.Ensure(spec)
 				keep[spec.Name] = true
 			}
-			ws := web.Site{Domain: domain, Aliases: aliases, Proxy: "localhost:" + strconv.Itoa(port), Node: site.Name}
+			ws := web.Site{Name: site.Name, Domain: domain, Aliases: aliases, Proxy: "localhost:" + strconv.Itoa(port), Node: site.Name}
 			if site.Secured {
 				if ws.CertFile, ws.KeyFile, err = ca.SiteCert(domain); err != nil {
 					return fmt.Errorf("certificate for %s: %w", domain, err)

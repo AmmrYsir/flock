@@ -182,20 +182,26 @@ func (c *Config) worktreeSites(byName map[string]Site) {
 			if slug == "" {
 				continue
 			}
-			name := slug + "." + parent.Name
+			label := slug
 			for n := 2; ; n++ {
-				if _, taken := byName[name]; !taken {
+				if _, taken := byName[label+"."+parent.Name]; !taken {
 					break
 				}
-				name = fmt.Sprintf("%s-%d.%s", slug, n, parent.Name)
+				label = fmt.Sprintf("%s-%d", slug, n)
 			}
+			name := label + "." + parent.Name
 
 			// Settings follow the parent; the server too, except FrankenPHP, whose process and
 			// port are the parent's own.
-			byName[name] = Site{
+			site := Site{
 				Name: name, Path: wt.Path, Type: parent.Kind(), PHP: parent.PHP, Node: parent.Node, Secured: parent.Secured,
 				Root: parent.Root, Parent: parent.Name, Branch: wt.Branch,
 			}
+			if parent.Domain != "" {
+				// The parent's name isn't its domain, so the worktree's isn't either.
+				site.Domain = label + "." + parent.Domain
+			}
+			byName[name] = site
 		}
 	}
 }

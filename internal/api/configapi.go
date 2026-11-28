@@ -274,6 +274,10 @@ func registerConfig(mux *http.ServeMux, b Backend) {
 				}
 			} else {
 				site.Name = config.SiteName(cmp.Or(body.Name, filepath.Base(body.Path)))
+				// Linked again, the site keeps its domain, as with `flock link`.
+				if existing, ok := cfg.FindSite(site.Name); ok && !existing.Parked && existing.Path == site.Path {
+					site.Domain = existing.Domain
+				}
 			}
 			if err := cfg.Upsert(site); err != nil {
 				return invalid("%v", err)

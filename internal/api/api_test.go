@@ -342,6 +342,12 @@ func TestSiteAndParkedEndpoints(t *testing.T) {
 	if resp, body := call(t, "POST", srv.URL+"/v1/sites", "", `{"path":`+jsonString(project)+`,"domain":"filament.ui-playground"}`); resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, "already named") {
 		t.Fatalf("a domain another site has must be rejected, got %d %s", resp.StatusCode, body)
 	}
+	if resp, body := call(t, "POST", srv.URL+"/v1/sites", "", `{"path":`+jsonString(other)+`,"name":"filament-ui-playground"}`); resp.StatusCode != http.StatusOK {
+		t.Fatalf("link again: %d %s", resp.StatusCode, body)
+	}
+	if site, _ := b.config(t).FindSite("filament-ui-playground"); site.Domain != "filament.ui-playground.test" {
+		t.Fatalf("a site linked again must keep its domain: %+v", site)
+	}
 
 	parent := filepath.Dir(project)
 	if resp, body := call(t, "POST", srv.URL+"/v1/parked", "", `{"path":`+jsonString(parent)+`}`); resp.StatusCode != http.StatusOK {
