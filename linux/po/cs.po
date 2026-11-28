@@ -1306,8 +1306,14 @@ msgstr "Přidat proxy"
 msgid "sites.add_site"
 msgstr "Přidat web…"
 
+msgid "sites.add_site_help"
+msgstr "Flock ho bude obsluhovat jako {domain}, nebo jako doménu podle vašeho výběru, například {example}."
+
 msgid "sites.add_site_linux"
 msgstr "Přidat web"
+
+msgid "sites.add_site_title"
+msgstr "Přidat {folder}"
 
 msgid "sites.add_to_composer_json"
 msgstr "Přidat do composer.json"

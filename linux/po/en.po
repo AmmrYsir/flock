@@ -1354,8 +1354,16 @@ msgstr "Add a proxy"
 msgid "sites.add_site"
 msgstr "Add Site…"
 
+#. {domain}: the domain the folder gets by default, {example}: an example of another domain
+msgid "sites.add_site_help"
+msgstr "Flock serves it as {domain}, or as a domain of your choosing, like {example}."
+
 msgid "sites.add_site_linux"
 msgstr "Add Site"
+
+#. {folder}: the name of the chosen folder
+msgid "sites.add_site_title"
+msgstr "Add {folder}"
 
 msgid "sites.add_to_composer_json"
 msgstr "Add to composer.json"

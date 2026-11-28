@@ -1590,6 +1590,18 @@ Podrobnosti najdete v %LocalAppData%\Flock\tray.log.</value>
     <data name="Sites_AddSite" xml:space="preserve">
         <value>Přidat web…</value>
     </data>
+    <data name="Sites_AddSiteDomain" xml:space="preserve">
+        <value>Doména</value>
+    </data>
+    <data name="Sites_AddSiteHelp" xml:space="preserve">
+        <value>Flock ho bude obsluhovat jako {0}, nebo jako doménu podle vašeho výběru, například {1}.</value>
+    </data>
+    <data name="Sites_AddSiteServedAs" xml:space="preserve">
+        <value>Flock ho bude obsluhovat jako {0}.</value>
+    </data>
+    <data name="Sites_AddSiteTitle" xml:space="preserve">
+        <value>Přidat {0}</value>
+    </data>
     <data name="Sites_AddToComposer" xml:space="preserve">
         <value>Přidat do composer.json…</value>
     </data>

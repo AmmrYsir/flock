@@ -1566,6 +1566,18 @@ Encontrarás los detalles en %LocalAppData%\Flock\tray.log.</value>
     <data name="Sites_AddSite" xml:space="preserve">
         <value>Añadir sitio…</value>
     </data>
+    <data name="Sites_AddSiteDomain" xml:space="preserve">
+        <value>Dominio</value>
+    </data>
+    <data name="Sites_AddSiteHelp" xml:space="preserve">
+        <value>Flock lo sirve como {0}, o como un dominio de tu elección, por ejemplo {1}.</value>
+    </data>
+    <data name="Sites_AddSiteServedAs" xml:space="preserve">
+        <value>Flock lo sirve como {0}.</value>
+    </data>
+    <data name="Sites_AddSiteTitle" xml:space="preserve">
+        <value>Añadir {0}</value>
+    </data>
     <data name="Sites_AddToComposer" xml:space="preserve">
         <value>Añadir a composer.json…</value>
     </data>
