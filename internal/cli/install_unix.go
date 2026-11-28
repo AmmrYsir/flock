@@ -75,8 +75,7 @@ var zshDotDir = askZsh
 // askZsh asks zsh for the ZDOTDIR it reads .zshrc from, for when the variable is not in the
 // environment: the apps are not started from a shell, and .zshenv can set it without exporting
 // it. A zsh running a command reads only .zshenv, which is where ZDOTDIR has to be set to move
-// .zshrc. The last line counts, as .zshenv may print something itself. Empty when there is no
-// zsh or it does not answer in time.
+// .zshrc. Empty when there is no zsh or it does not answer in time.
 func askZsh() string {
 	zsh, err := exec.LookPath("zsh")
 	if err != nil {
@@ -84,12 +83,26 @@ func askZsh() string {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, zsh, "-c", `print -r -- "$ZDOTDIR"`).Output()
+	cmd := exec.CommandContext(ctx, zsh, "-c", `print -r -- "`+zshAnswer+`$ZDOTDIR"`)
+	// Something .zshenv started can outlive the killed zsh and keep the output open.
+	cmd.WaitDelay = time.Second
+	out, err := cmd.Output()
 	if err != nil {
 		return ""
 	}
-	lines := strings.Split(strings.TrimRight(string(out), "\n"), "\n")
-	return lines[len(lines)-1]
+	return zshAnswered(string(out))
+}
+
+// zshAnswer marks askZsh's answer in zsh's output, as .zshenv may print something itself.
+const zshAnswer = "flock-zdotdir="
+
+// zshAnswered is the ZDOTDIR in what askZsh's zsh printed, empty when it printed none.
+func zshAnswered(out string) string {
+	i := strings.LastIndex(out, zshAnswer)
+	if i < 0 {
+		return ""
+	}
+	return strings.TrimSuffix(out[i+len(zshAnswer):], "\n")
 }
 
 // profileFiles is every file removeFromShellProfiles cleans for the profiles names: each one's

@@ -104,3 +104,34 @@ func TestAskZsh(t *testing.T) {
 		t.Fatalf("got %q, want %q", got, want)
 	}
 }
+
+// What .zshenv prints itself is never taken for the answer, also when ZDOTDIR is not set.
+func TestAskZshIgnoresOtherOutput(t *testing.T) {
+	for out, want := range map[string]string{
+		"flock-zdotdir=/z\n":            "/z",
+		"hello\nflock-zdotdir=/z\n":     "/z",
+		"/tmp\nflock-zdotdir=\n":        "",
+		"/tmp flock-zdotdir=/z\n":       "/z",
+		"/tmp\n":                        "",
+		"":                              "",
+		"flock-zdotdir=/z with space\n": "/z with space",
+	} {
+		if got := zshAnswered(out); got != want {
+			t.Errorf("%q: got %q, want %q", out, got, want)
+		}
+	}
+
+	if _, err := exec.LookPath("zsh"); err != nil {
+		t.Skip("no zsh")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("ZDOTDIR", "")
+	os.Unsetenv("ZDOTDIR")
+	if err := os.WriteFile(filepath.Join(home, ".zshenv"), []byte("echo /tmp\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := askZsh(); got != "" {
+		t.Fatalf("got %q, want none", got)
+	}
+}
