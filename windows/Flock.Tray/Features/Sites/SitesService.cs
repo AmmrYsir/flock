@@ -35,8 +35,8 @@ public sealed class SitesService : IAsyncDisposable
 
     public event Action? Changed;
 
-    public Task<OperationOutcome> LinkAsync(string path, CancellationToken token = default) =>
-        MutateAsync("link:" + path, path, (_, cancellationToken) => client.LinkSiteAsync(path, cancellationToken: cancellationToken), token);
+    public Task<OperationOutcome> LinkAsync(string path, string? domain = null, CancellationToken token = default) =>
+        MutateAsync("link:" + path, path, (_, cancellationToken) => client.LinkSiteAsync(path, domain: domain, cancellationToken: cancellationToken), token);
 
     public async Task<List<AppTemplate>> AppTemplatesAsync(CancellationToken token = default)
     {
