@@ -598,6 +598,7 @@ impl Inner {
         self.creating_app.set(true);
         self.render();
         let target_path = std::path::Path::new(&req.parent_dir).join(&req.name).to_string_lossy().into_owned();
+        let existed_before = self.status.borrow().as_ref().is_some_and(|s| s.sites.iter().any(|site| site.path == target_path));
         let fallback_name = app_slug(&req.name);
         let (this, banner) = (self.clone(), self.banner.clone());
         glib::spawn_future_local(async move {
@@ -610,12 +611,10 @@ impl Inner {
             .expect("create app request");
             this.creating_app.set(false);
             if let Some(status) = status {
-                let created_name = status.sites.iter().find(|site| site.path == target_path).map(|site| site.name.clone());
+                let to_open = created_site_to_open(&status.sites, &target_path, &fallback_name, err.is_none(), existed_before);
                 this.model.apply_status(status);
-                if let Some(name) = created_name {
+                if let Some(name) = to_open {
                     this.open(&name);
-                } else if err.is_none() {
-                    this.open(&fallback_name);
                 }
             } else {
                 this.render();
@@ -2598,6 +2597,25 @@ fn validate_app_name(folder: &str) -> Option<String> {
     (!slug.is_empty() && slug.len() <= 63).then_some(slug)
 }
 
+/// The site to open after a create-app response: on success the matched site (or slug fallback);
+/// on an ambiguous error, the matched site only when it did not already exist before the request.
+fn created_site_to_open(
+    sites: &[SiteStatus],
+    target_path: &str,
+    fallback_name: &str,
+    succeeded: bool,
+    existed_before: bool,
+) -> Option<String> {
+    let matched = sites.iter().find(|site| site.path == target_path).map(|site| site.name.clone());
+    if succeeded {
+        Some(matched.unwrap_or_else(|| fallback_name.to_owned()))
+    } else if !existed_before {
+        matched
+    } else {
+        None
+    }
+}
+
 fn is_reserved_app_name(name: &str) -> bool {
     let stem = name.split('.').next().unwrap_or_default();
     matches!(
@@ -2836,5 +2854,18 @@ mod tests {
         assert!(!templates[0].requires_db);
         assert!(!templates[1].requires_db);
         assert!(templates[2].requires_db);
+    }
+
+    #[test]
+    fn opens_created_site_only_when_request_could_have_created_it() {
+        let sites = vec![SiteStatus { name: "my-app".into(), path: "/sites/my-app".into(), ..Default::default() }];
+
+        assert_eq!(created_site_to_open(&sites, "/sites/my-app", "fallback", true, false).as_deref(), Some("my-app"));
+        assert_eq!(created_site_to_open(&sites, "/sites/my-app", "fallback", true, true).as_deref(), Some("my-app"));
+        assert_eq!(created_site_to_open(&[], "/sites/my-app", "fallback", true, false).as_deref(), Some("fallback"));
+
+        assert_eq!(created_site_to_open(&sites, "/sites/my-app", "fallback", false, false).as_deref(), Some("my-app"));
+        assert_eq!(created_site_to_open(&sites, "/sites/my-app", "fallback", false, true), None);
+        assert_eq!(created_site_to_open(&[], "/sites/my-app", "fallback", false, false), None);
     }
 }
