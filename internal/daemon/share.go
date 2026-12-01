@@ -36,6 +36,10 @@ func (d *daemon) StartShare(name string, allow []string, debug bool) error {
 			return fmt.Errorf("%s isn't served: %s", name, s.Problem)
 		}
 	}
+	if site.Kind() == config.TypeRust {
+		// Its pages load their assets from Vite at localhost, which a visitor's browser can't reach.
+		return fmt.Errorf("%s is a Rust app, which Flock can't share yet: its pages load their scripts and styles from Vite on this machine", name)
+	}
 	if site.DevServer() {
 		// Visitors reach the dev server: it runs while the share does (see sleepNodeSites).
 		if waking, done := d.wakeNode(name); done != nil {

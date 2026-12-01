@@ -17,7 +17,13 @@ Rust builds with your system's C compiler. On macOS that is Apple's Command Line
 
 A project whose `Cargo.toml` depends on `laravel-rust` is a Rust app: in a project folder it's served as one right away.
 
-Flock runs the app's development processes for you. The first visit to `http://my-app.test` starts `laravel dev` in the project: the web server, a queue worker and Vite. A Rust app is compiled before it starts, which takes a few minutes the first time: the page that shows meanwhile says which crate is being compiled and how far the build is, and switches to the app once it answers. Later starts only build what changed. Changes to the code rebuild and restart the server, and changes to the frontend hot-reload. If the code doesn't compile, the page shows the compiler's error until you fix it.
+Flock runs the app's development processes for you. The first visit to `http://my-app.test` starts `laravel dev` in the project: the web server, a queue worker and Vite. A Rust app is compiled before it starts, which takes a few minutes the first time: the page that shows meanwhile says which crate is being compiled and how far the build is, and switches to the app once it answers. Later starts only build what changed. Changes to the code rebuild and restart the server, and changes to the frontend hot-reload.
+
+![The page a Rust app shows while it compiles](screenshot:rust-compiling)
+
+If the code doesn't compile, the page shows the compiler's error until you fix it: save, and the app is built again.
+
+![The page a Rust app shows when it doesn't compile](screenshot:rust-build-failed)
 
 The server gets a port of its own (`SERVER_PORT`), the same one every time while it's free, and the site's address as its `APP_URL`, so nothing in the project's `.env` needs to name either. After 30 minutes without visits it stops again, until the next one.
 
@@ -33,6 +39,8 @@ flock logs my-app        # the output of laravel dev
 :::
 
 If Rust or the Laravel CLI is missing when a Rust app is first served, Flock installs them in the background, and the site says so until they are there.
+
+A Rust app can't be [shared](sharing.md) yet.
 
 ## The database
 
