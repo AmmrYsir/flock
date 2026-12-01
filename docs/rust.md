@@ -65,3 +65,9 @@ flock rust list          # what the commands run
 ```
 
 If you have Rust already, installed with rustup, Flock uses yours and installs only the Laravel CLI.
+
+## Windows: Smart App Control
+
+Smart App Control, which is on for many new Windows 11 installs, only runs programs that are signed or that Microsoft's reputation service already knows. Rust's tools and the Laravel CLI are published unsigned, and so is every app you compile, so Windows may refuse to run them: `laravel` or `cargo` then ends with `Windows blocked ...`, or a build stops with `An Application Control policy has blocked this file`.
+
+Flock can't allow a program there, and neither can an exclusion in Windows Security. To build Rust apps on such a machine, turn Smart App Control off under **Windows Security → App & browser control → Smart App Control**. On some versions of Windows 11 it can only be turned on again by resetting Windows, so check that first.
