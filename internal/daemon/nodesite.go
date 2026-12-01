@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -17,6 +18,7 @@ import (
 	"flock/internal/config"
 	"flock/internal/ports"
 	"flock/internal/supervisor"
+	"flock/internal/web"
 )
 
 // A Node.js site's dev server (`npm run dev`) runs from the site's first request on: the web server
@@ -39,6 +41,18 @@ const nodeCommand = "npm run dev -- --port "
 // from SERVER_HOST and SERVER_PORT.
 const rustCommand = "laravel dev"
 
+// rustShell is what Flock runs for rustCommand: the app is built first, by a cargo of its own
+// whose output says how far the build is (laravel dev's two builds, the server's and the quiet
+// queue worker's, wait for each other, so either may be the one that compiles, unseen). The lines
+// Flock prints mark where a run and its laravel dev begin in the log (see rustBuild). A failed
+// build goes on to laravel dev all the same: it rebuilds when the code changes.
+func rustShell() string {
+	if runtime.GOOS == "windows" {
+		return "echo " + rustBuildMarker + "& cargo build& echo " + rustStartMarker + "& " + rustCommand
+	}
+	return "echo '" + rustBuildMarker + "'; cargo build; echo '" + rustStartMarker + "'; " + rustCommand
+}
+
 // A dev server goes back to sleep once nothing has used it for nodeIdle: no request and no open
 // connection (a tab with the app open keeps its hot-reload WebSocket), and no share. It's checked
 // every nodeSleepCheck. Tests shorten both.
@@ -57,14 +71,22 @@ type nodeRuns struct {
 	active map[string]time.Time       // when a request last came or ended
 	// idleAfter is how long a server may go unused before it sleeps (see sleepNodeSites).
 	idleAfter time.Duration
+	// started is when each awake site's server was started; builds caches what its build is doing
+	// (see rustWaking).
+	started map[string]time.Time
+	builds  map[string]rustBuildSeen
 }
 
 // wake marks a site's server as to run, and as used now. It reports whether it was asleep.
 func (r *nodeRuns) wake(site string) bool {
 	if r.awake == nil {
 		r.awake, r.open, r.active = map[string]bool{}, map[string]int{}, map[string]time.Time{}
+		r.started, r.builds = map[string]time.Time{}, map[string]rustBuildSeen{}
 	}
 	asleep := !r.awake[site]
+	if asleep {
+		r.started[site] = time.Now()
+	}
 	r.awake[site], r.active[site] = true, time.Now()
 	return asleep
 }
@@ -132,7 +154,7 @@ func (d *daemon) nodeSpec(cfg *config.Config, site config.Site, port int, node, 
 			env = append(env, "FLOCK_RESTART="+strconv.Itoa(restart))
 		}
 		return supervisor.Spec{
-			Name: devProcess(site), Shell: rustCommand, Dir: site.Path, Tree: true, Env: env,
+			Name: devProcess(site), Shell: rustShell(), Dir: site.Path, Tree: true, Env: env,
 			LogFile: filepath.Join(d.root, "log", devProcess(site)+".log"),
 		}
 	}
@@ -198,15 +220,22 @@ func (r *nodeRuns) isAwake(site string) bool {
 
 // wakeNode implements web.WakeFunc: it starts a Node.js site's dev server when it doesn't run.
 // The web server calls it for every request, so it only starts the server in the background.
-func (d *daemon) wakeNode(site string) (string, string, func()) {
+func (d *daemon) wakeNode(site string) (web.Waking, func()) {
 	if runningAsRoot() {
-		return api.NodeFailed, "Flock runs as root here, and doesn't run a project's dev server with root's rights", nil
+		return web.Waking{State: api.NodeFailed, Problem: "Flock runs as root here, and doesn't run a project's dev server with root's rights"}, nil
 	}
 	r := &d.node
 	r.mu.Lock()
-	if _, known := r.specs[site]; !known {
+	spec, known := r.specs[site]
+	if !known {
 		r.mu.Unlock()
-		return "", "", nil
+		return web.Waking{}, nil
+	}
+	rustSite := strings.HasPrefix(spec.Name, "rust-")
+	// While Flock installs Rust and the Laravel CLI, there is nothing to start the app with yet.
+	if seconds, installing := d.rustInstalling(); rustSite && installing {
+		r.mu.Unlock()
+		return web.Waking{State: api.NodeStarting, Phase: web.PhaseInstalling, Elapsed: seconds}, nil
 	}
 	asleep := r.wake(site)
 	r.open[site]++
@@ -223,10 +252,14 @@ func (d *daemon) wakeNode(site string) (string, string, func()) {
 	}
 	if asleep {
 		go d.startNode(site)
-		return api.NodeStarting, "", done
+		return web.Waking{State: api.NodeStarting}, done
 	}
 	state, problem := d.nodeState(site, false)
-	return state, problem, done
+	waking := web.Waking{State: state, Problem: problem}
+	if rustSite && state == api.NodeStarting {
+		d.rustWaking(site, spec, &waking)
+	}
+	return waking, done
 }
 
 // sleepNodeSites puts the dev servers nothing used for idleAfter back to sleep, checking every

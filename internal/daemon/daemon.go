@@ -725,7 +725,7 @@ func (d *daemon) reload() error {
 			spec := d.nodeSpec(cfg, site, port, nodeVersion.Version, scheme+"://"+domain+portSuffix(scheme, cfg))
 			nodeSpecs[site.Name], nodePorts[site.Name] = spec, port
 			status.Server, status.Worker, status.OctaneAvailable, status.ReverbAvailable, status.PHP = "", "", false, false, ""
-			status.NodeServer = &api.SiteNodeServer{State: api.NodeSleeping, Port: port, Command: spec.Shell, Log: spec.Name, Problem: d.devSiteProblem(site, spec.Env)}
+			status.NodeServer = &api.SiteNodeServer{State: api.NodeSleeping, Port: port, Command: devCommand(site, spec), Log: spec.Name, Problem: d.devSiteProblem(site, spec.Env)}
 			if d.node.isAwake(site.Name) && !runningAsRoot() {
 				d.procs.Ensure(spec)
 				keep[spec.Name] = true

@@ -53,7 +53,13 @@ func fakeLaravel(t *testing.T, root string) {
 		exe, name = ".exe", "laravel.cmd"
 		script = "@echo laravel %* for %APP_URL%\r\n@set PORT=%SERVER_PORT%\r\n@\"" + os.Args[0] + "\" flock-test-server\r\n"
 	}
+	// The build Flock runs before laravel dev: a cargo that compiles one crate.
+	cargo, build := "cargo", "#!/bin/sh\necho \"   Compiling app v0.1.0\"\n"
+	if runtime.GOOS == "windows" {
+		cargo, build = "cargo.cmd", "@echo    Compiling app v0.1.0\r\n"
+	}
 	for path, content := range map[string]string{
+		filepath.Join(root, "bin", cargo):                          build,
 		filepath.Join(root, "bin", name):                           script,
 		filepath.Join(root, "laravel-cli", "0.3.0", "laravel"+exe): "",
 		filepath.Join(root, "rust", "1.100.1", "bin", "cargo"+exe): "",
@@ -150,8 +156,9 @@ func TestARustSiteRunsLaravelDevOnItsFirstRequest(t *testing.T) {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	// It is told its address, and the URL it is served at.
-	if log := readLog(t, root, "rust-app"); !strings.Contains(log, "laravel dev for http://app.test") {
+	// It is built first, then told its address and the URL it is served at.
+	if log := readLog(t, root, "rust-app"); !strings.Contains(log, "laravel dev for http://app.test") ||
+		strings.Index(log, "Compiling app v0.1.0") < strings.Index(log, rustBuildMarker) || strings.Index(log, rustStartMarker) < strings.Index(log, "Compiling app v0.1.0") {
 		t.Fatalf("log:\n%s", log)
 	}
 	if s := siteStatus(t, client, "app"); s.NodeServer.State != api.NodeRunning {
