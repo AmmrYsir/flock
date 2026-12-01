@@ -480,12 +480,14 @@ func ConfigureWPConfig(dir, database string, port int) (bool, error) {
 		{"'password_here'", "''"},
 		{"'localhost'", fmt.Sprintf("'127.0.0.1:%d'", port)},
 	}
+	pairs := make([]string, 0, len(replacements)*2)
 	for _, r := range replacements {
 		if strings.Count(content, r[0]) != 1 {
 			return false, nil
 		}
-		content = strings.Replace(content, r[0], r[1], 1)
+		pairs = append(pairs, r[0], r[1])
 	}
+	content = strings.NewReplacer(pairs...).Replace(content)
 
 	const saltPlaceholder = "put your unique phrase here"
 	for strings.Contains(content, saltPlaceholder) {

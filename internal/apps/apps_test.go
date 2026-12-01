@@ -137,6 +137,32 @@ func TestConfigureWPConfig(t *testing.T) {
 			t.Fatalf("expected (false, nil), got (%v, %v)", ok, err)
 		}
 	})
+
+	t.Run("handles-placeholder-named-database", func(t *testing.T) {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "wp-config-sample.php"), []byte(sample), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		ok, err := ConfigureWPConfig(dir, "localhost", 3307)
+		if err != nil || !ok {
+			t.Fatalf("expected wp-config.php to be configured for localhost, got ok=%v err=%v", ok, err)
+		}
+		data, err := os.ReadFile(filepath.Join(dir, "wp-config.php"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := string(data)
+		for _, want := range []string{
+			"define( 'DB_NAME', 'localhost' );",
+			"define( 'DB_USER', 'root' );",
+			"define( 'DB_PASSWORD', '' );",
+			"define( 'DB_HOST', '127.0.0.1:3307' );",
+		} {
+			if !strings.Contains(got, want) {
+				t.Fatalf("missing %q in wp-config.php:\n%s", want, got)
+			}
+		}
+	})
 }
 
 func TestValidateNameRejectsWindowsInvalidCharacters(t *testing.T) {
