@@ -2575,9 +2575,18 @@ fn selected_app_template(templates: &[AppTemplate], selected: u32) -> AppTemplat
     templates.get(selected as usize).cloned().unwrap_or_else(|| AppTemplate { name: "php".to_owned(), requires_db: false })
 }
 
-/// Hostname label matching config.SiteName on the daemon.
+/// Hostname label matching config.SiteName on the daemon (Go's 1-to-1 unicode.ToLower).
 fn app_slug(name: &str) -> String {
-    let slug: String = name.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '-' }).collect();
+    let slug: String = name
+        .chars()
+        .map(|c| match c {
+            'a'..='z' | '0'..='9' | '-' => c,
+            'A'..='Z' => c.to_ascii_lowercase(),
+            '\u{0130}' => 'i',
+            '\u{212A}' => 'k',
+            _ => '-',
+        })
+        .collect();
     slug.trim_matches('-').to_owned()
 }
 
@@ -2802,6 +2811,9 @@ mod tests {
         assert_eq!(app_slug("My Blog"), "my-blog");
         assert_eq!(app_slug("my-app_2"), "my-app-2");
         assert_eq!(app_slug("--acme--"), "acme");
+        assert_eq!(app_slug("İstanbul"), "istanbul");
+        assert_eq!(app_slug("\u{212A}elvin"), "kelvin");
+        assert_eq!(app_slug("Café App"), "caf--app");
     }
 
     #[test]
@@ -2810,9 +2822,13 @@ mod tests {
         assert_eq!(validate_app_name("my_app_2").as_deref(), Some("my-app-2"));
         assert_eq!(validate_app_name("a..b").as_deref(), Some("a--b"));
         assert_eq!(validate_app_name(".con").as_deref(), Some("con"));
+        assert_eq!(validate_app_name("İstanbul").as_deref(), Some("istanbul"));
         let max_label = "a".repeat(63);
         assert_eq!(validate_app_name(&max_label).as_deref(), Some(max_label.as_str()));
         assert_eq!(validate_app_name(&format!("--{max_label}--")).as_deref(), Some(max_label.as_str()));
+        let dotted_i_max = format!("İ{}", "a".repeat(62));
+        let expected_i_max = format!("i{}", "a".repeat(62));
+        assert_eq!(validate_app_name(&dotted_i_max).as_deref(), Some(expected_i_max.as_str()));
 
         let too_long = "a".repeat(64);
         for bad in [
