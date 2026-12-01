@@ -737,7 +737,10 @@ func (d *daemon) reload() error {
 				}
 			}
 			status.URL = scheme + "://" + domain + portSuffix(scheme, cfg)
-			shareables[site.Name] = shareable{node: ws.Proxy, domain: domain, origin: scheme + "://" + domain + portSuffix(scheme, cfg)}
+			// Not a Rust app (see StartShare): one that was shared as another type loses its share.
+			if site.Kind() != config.TypeRust {
+				shareables[site.Name] = shareable{node: ws.Proxy, domain: domain, origin: scheme + "://" + domain + portSuffix(scheme, cfg)}
+			}
 			webSites = append(webSites, ws)
 			domains = append(append(domains, domain), served...)
 			statuses = append(statuses, status)

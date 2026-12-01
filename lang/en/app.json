@@ -912,6 +912,7 @@
   "sites.dev_server": {"text": "Dev server", "note": "Heading: a Node.js site's dev server"},
   "sites.dev_server_first_visit": "Flock starts the dev server on the site's first visit.",
   "sites.dev_server_footnote": "Flock runs the project's dev script with its Node.js version when the site is visited, and stops it after 30 minutes without visits.",
+  "sites.dev_server_footnote_rust": {"text": "Flock builds the app and runs laravel dev when the site is visited, and stops it after 30 minutes without visits.", "note": "A Rust site's dev server; laravel dev is a command"},
   "sites.document_root": "Document root",
   "sites.document_root_is_the_folder": "The document root is the folder Flock serves the site from. One picked here applies on this machine only; pin it to write it into .flockrc for everyone.",
   "sites.domain_is_no_longer_served": "{domain} is no longer served by {site}.",

@@ -1123,7 +1123,8 @@ impl Inner {
 
     /// A Node.js site's dev server: its state with Start, Stop and Restart, and the command it runs.
     fn dev_server_group(self: &Rc<Self>, site: &SiteStatus, server: &SiteNodeServer) -> adw::PreferencesGroup {
-        let group = group(tr!("sites.server"), tr!("sites.flock_runs_the_projects_dev"));
+        let footnote = if site.kind == "rust" { tr!("sites.dev_server_footnote_rust") } else { tr!("sites.flock_runs_the_projects_dev") };
+        let group = group(tr!("sites.server"), footnote);
         let mut subtitle = server.text();
         if let Some(note) = server.note() {
             subtitle.push('\n');

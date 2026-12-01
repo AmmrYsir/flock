@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 )
 
 // Site types (see Site.Type).
@@ -58,15 +59,40 @@ func (c *Config) SetType(site *Site, t string) error {
 // phpMarkers are files only a PHP project has at its top.
 var phpMarkers = []string{"composer.json", "artisan", "index.php", "public/index.php", "web/index.php", "wp-config.php"}
 
-// laravelRust matches Cargo.toml's dependency on Laravel for Rust: `laravel-rust = ...` or a
-// [dependencies.laravel-rust] table.
-var laravelRust = regexp.MustCompile(`(?m)^\s*(laravel-rust\s*=|\[dependencies\.laravel-rust\])`)
+// Cargo.toml as far as IsLaravelRust reads it: a table's header, and the key a line sets
+// (`laravel-rust = ...`, `"laravel-rust" = ...`, `laravel-rust.workspace = true`).
+var (
+	cargoTable = regexp.MustCompile(`^\s*\[+\s*([^\]]+?)\s*\]+`)
+	cargoKey   = regexp.MustCompile(`^\s*["']?([A-Za-z0-9_-]+)["']?\s*[.=]`)
+)
+
+// laravelRustCrate is the crate a Laravel for Rust app depends on.
+const laravelRustCrate = "laravel-rust"
 
 // IsLaravelRust reports whether the project in dir is a Laravel for Rust app: its Cargo.toml
-// depends on laravel-rust.
+// depends on laravel-rust, as a key of a dependencies table ([dependencies], a target's, or a
+// workspace's) or as a table of its own ([dependencies.laravel-rust]). The name elsewhere, in
+// [package.metadata] say, doesn't count.
 func IsLaravelRust(dir string) bool {
 	data, err := os.ReadFile(filepath.Join(dir, "Cargo.toml"))
-	return err == nil && laravelRust.Match(data)
+	if err != nil {
+		return false
+	}
+	dependencies := false
+	for _, line := range strings.Split(string(data), "\n") {
+		if m := cargoTable.FindStringSubmatch(line); m != nil {
+			table := strings.NewReplacer(`"`, "", "'", "", " ", "").Replace(m[1])
+			if strings.HasSuffix(table, "dependencies."+laravelRustCrate) {
+				return true
+			}
+			dependencies = table == "dependencies" || strings.HasSuffix(table, ".dependencies")
+			continue
+		}
+		if m := cargoKey.FindStringSubmatch(line); dependencies && m != nil && m[1] == laravelRustCrate {
+			return true
+		}
+	}
+	return false
 }
 
 // DetectType tells what the project in dir is: TypeRust for a Laravel for Rust app (it has a

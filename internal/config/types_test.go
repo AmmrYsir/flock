@@ -34,6 +34,11 @@ func TestDetectType(t *testing.T) {
 		{"Laravel with Vite", map[string]string{"package.json": `{"scripts": {"dev": "vite"}}`, "composer.json": "{}", "artisan": ""}, TypePHP},
 		{"Laravel for Rust", map[string]string{"package.json": devScript, "Cargo.toml": "[dependencies]\nlaravel-rust = { version = \"0.1\", features = [\"database-postgres\"] }\n"}, TypeRust},
 		{"Laravel for Rust, as a table", map[string]string{"Cargo.toml": "[dependencies.laravel-rust]\nversion = \"0.1\"\n"}, TypeRust},
+		{"Laravel for Rust, from the workspace", map[string]string{"Cargo.toml": "[dependencies]\nserde = \"1\"\nlaravel-rust.workspace = true\n"}, TypeRust},
+		{"Laravel for Rust, quoted", map[string]string{"Cargo.toml": "[dependencies]\n\"laravel-rust\" = \"0.1\"\n"}, TypeRust},
+		{"Laravel for Rust, in a workspace's dependencies", map[string]string{"Cargo.toml": "[workspace.dependencies]\nlaravel-rust = \"0.1\"\n"}, TypeRust},
+		{"the name outside the dependencies", map[string]string{"Cargo.toml": "[dependencies]\naxum = \"0.8\"\n\n[package.metadata]\nlaravel-rust = false\n", "composer.json": "{}"}, TypePHP},
+		{"a build dependency isn't the app's", map[string]string{"Cargo.toml": "[features]\nlaravel-rust = []\n"}, TypePHP},
 		{"another Rust project", map[string]string{"Cargo.toml": "[dependencies]\naxum = \"0.8\"\n"}, TypePHP},
 		{"plain PHP with a dev script", map[string]string{"package.json": devScript, "public/index.php": ""}, TypePHP},
 	} {

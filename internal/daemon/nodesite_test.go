@@ -157,8 +157,9 @@ func TestARustSiteRunsLaravelDevOnItsFirstRequest(t *testing.T) {
 		time.Sleep(100 * time.Millisecond)
 	}
 	// It is built first, then told its address and the URL it is served at.
-	if log := readLog(t, root, "rust-app"); !strings.Contains(log, "laravel dev for http://app.test") ||
-		strings.Index(log, "Compiling app v0.1.0") < strings.Index(log, rustBuildMarker) || strings.Index(log, rustStartMarker) < strings.Index(log, "Compiling app v0.1.0") {
+	log := readLog(t, root, "rust-app")
+	begin, built, start := strings.Index(log, rustBuildMarker), strings.Index(log, "Compiling app v0.1.0"), strings.Index(log, rustStartMarker)
+	if !strings.Contains(log, "laravel dev for http://app.test") || begin < 0 || built < begin || start < built {
 		t.Fatalf("log:\n%s", log)
 	}
 	if s := siteStatus(t, client, "app"); s.NodeServer.State != api.NodeRunning {

@@ -690,21 +690,27 @@ var wait = function () {
                 live.innerHTML = fresh.innerHTML;
                 output = live.querySelector('.build-output');
                 if (output) {
-                    if (open) output.open = true;
+                    // Opening it again isn't the reader opening it: it stays scrolled where it was.
+                    if (open && !output.open) {
+                        output.setAttribute('data-restored', '');
+                        output.open = true;
+                    }
                     pre = output.querySelector('pre');
                     if (pre) pre.scrollTop = atEnd ? pre.scrollHeight : top;
                 }
                 document.title = doc.title || document.title;
                 again();
             });
-        }, again);
+        }).catch(again);
     };
     // A build's output shows its end: where cargo is, or what went wrong.
     var showEnd = function () {
         document.querySelectorAll('.build-output pre').forEach(function (pre) { pre.scrollTop = pre.scrollHeight; });
     };
     document.addEventListener('toggle', function (event) {
-        if (event.target.classList && event.target.classList.contains('build-output')) showEnd();
+        if (!event.target.classList || !event.target.classList.contains('build-output')) return;
+        if (event.target.hasAttribute('data-restored')) return event.target.removeAttribute('data-restored');
+        showEnd();
     }, true);
     showEnd();
     var check = function () {

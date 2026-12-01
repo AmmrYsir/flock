@@ -1861,6 +1861,10 @@ Quit the app anyway? Flock keeps running.</value>
     <data name="Sites_DevServerFootnote" xml:space="preserve">
         <value>Flock runs the project's dev script with its Node.js version when the site is visited, and stops it after 30 minutes without visits.</value>
     </data>
+    <data name="Sites_DevServerFootnoteRust" xml:space="preserve">
+        <value>Flock builds the app and runs laravel dev when the site is visited, and stops it after 30 minutes without visits.</value>
+        <comment>A Rust site's dev server; laravel dev is a command</comment>
+    </data>
     <data name="Sites_DocumentRoot" xml:space="preserve">
         <value>Document root</value>
     </data>
