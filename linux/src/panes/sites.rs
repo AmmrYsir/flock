@@ -513,15 +513,16 @@ impl Inner {
                 let raw_name = raw_name.trim();
                 let raw_folder = folder.text();
                 let raw_folder = raw_folder.trim();
-                let slug = app_slug(raw_name);
-                let valid = !slug.is_empty() && !raw_folder.is_empty();
+                let slug = validate_app_name(raw_name);
+                let valid = slug.is_some() && !raw_folder.is_empty();
                 dialog.set_response_enabled("create", valid);
 
                 let scheme = if secured_row.is_active() { "https" } else { "http" };
-                let preview = if valid {
-                    format!("{} → {scheme}://{slug}.{tld}", std::path::Path::new(raw_folder).join(raw_name).display())
-                } else {
-                    tr!("sites.new_app_preview_hint", scheme = scheme, tld = tld)
+                let preview = match slug {
+                    Some(slug) if !raw_folder.is_empty() => {
+                        format!("{} → {scheme}://{slug}.{tld}", std::path::Path::new(raw_folder).join(raw_name).display())
+                    }
+                    _ => tr!("sites.new_app_preview_hint", scheme = scheme, tld = tld),
                 };
                 dialog.set_body(&preview);
             }
@@ -567,7 +568,7 @@ impl Inner {
         dialog.choose(Some(&self.stack), gio::Cancellable::NONE, move |response| {
             let app_name = name.text().trim().to_owned();
             let parent_dir = folder.text().trim().to_owned();
-            if response != "create" || app_slug(&app_name).is_empty() || parent_dir.is_empty() {
+            if response != "create" || validate_app_name(&app_name).is_none() || parent_dir.is_empty() {
                 return;
             }
             let tmpl = selected_app_template(&templates, template_row.selected());
@@ -2581,6 +2582,51 @@ fn app_slug(name: &str) -> String {
     slug.trim_matches('-').to_owned()
 }
 
+/// Checks a project folder name against apps.ValidateName on the daemon and returns its hostname label.
+fn validate_app_name(folder: &str) -> Option<String> {
+    if folder.is_empty()
+        || folder == "."
+        || folder == ".."
+        || folder.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|'])
+        || folder.trim() != folder
+        || folder.ends_with('.')
+        || is_reserved_app_name(folder)
+    {
+        return None;
+    }
+    let slug = app_slug(folder);
+    (!slug.is_empty() && slug.len() <= 63).then_some(slug)
+}
+
+fn is_reserved_app_name(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or_default();
+    matches!(
+        stem.to_uppercase().as_str(),
+        "CON"
+            | "PRN"
+            | "AUX"
+            | "NUL"
+            | "COM1"
+            | "COM2"
+            | "COM3"
+            | "COM4"
+            | "COM5"
+            | "COM6"
+            | "COM7"
+            | "COM8"
+            | "COM9"
+            | "LPT1"
+            | "LPT2"
+            | "LPT3"
+            | "LPT4"
+            | "LPT5"
+            | "LPT6"
+            | "LPT7"
+            | "LPT8"
+            | "LPT9"
+    )
+}
+
 /// What a site's list row warns about: the site, its document root, a domain, its FrankenPHP or its
 /// Reverb server. A dev server that failed shows in its dot.
 fn problem(site: &SiteStatus) -> Option<String> {
@@ -2738,6 +2784,48 @@ mod tests {
         assert_eq!(app_slug("My Blog"), "my-blog");
         assert_eq!(app_slug("my-app_2"), "my-app-2");
         assert_eq!(app_slug("--acme--"), "acme");
+    }
+
+    #[test]
+    fn validates_app_names_like_daemon() {
+        assert_eq!(validate_app_name("My Blog").as_deref(), Some("my-blog"));
+        assert_eq!(validate_app_name("my_app_2").as_deref(), Some("my-app-2"));
+        assert_eq!(validate_app_name("a..b").as_deref(), Some("a--b"));
+        assert_eq!(validate_app_name(".con").as_deref(), Some("con"));
+        let max_label = "a".repeat(63);
+        assert_eq!(validate_app_name(&max_label).as_deref(), Some(max_label.as_str()));
+        assert_eq!(validate_app_name(&format!("--{max_label}--")).as_deref(), Some(max_label.as_str()));
+
+        let too_long = "a".repeat(64);
+        for bad in [
+            "",
+            ".",
+            "..",
+            "../x",
+            "a/b",
+            "a\\b",
+            "a.",
+            "CON",
+            "con.txt",
+            "prn",
+            "aux",
+            "nul",
+            "com1",
+            "lpt9",
+            "foo:bar",
+            "foo*bar",
+            "foo?bar",
+            "foo\"bar",
+            "foo<bar",
+            "foo>bar",
+            "foo|bar",
+            " lead",
+            "trail ",
+            "---",
+            too_long.as_str(),
+        ] {
+            assert_eq!(validate_app_name(bad), None, "expected {bad:?} to be rejected");
+        }
     }
 
     #[test]

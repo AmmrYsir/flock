@@ -377,6 +377,49 @@ public sealed class SitesWorkflowTests : IDisposable
         Assert.Equal(expected, Flock.Tray.Settings.SitesPane.AppSlug(input));
     }
 
+    [Theory]
+    [InlineData("My Blog", "my-blog")]
+    [InlineData("my_app_2", "my-app-2")]
+    [InlineData("a..b", "a--b")]
+    [InlineData(".con", "con")]
+    [InlineData("", null)]
+    [InlineData(".", null)]
+    [InlineData("..", null)]
+    [InlineData("../x", null)]
+    [InlineData("a/b", null)]
+    [InlineData(@"a\b", null)]
+    [InlineData("a.", null)]
+    [InlineData("CON", null)]
+    [InlineData("con.txt", null)]
+    [InlineData("prn", null)]
+    [InlineData("aux", null)]
+    [InlineData("nul", null)]
+    [InlineData("com1", null)]
+    [InlineData("lpt9", null)]
+    [InlineData("foo:bar", null)]
+    [InlineData("foo*bar", null)]
+    [InlineData("foo?bar", null)]
+    [InlineData("foo\"bar", null)]
+    [InlineData("foo<bar", null)]
+    [InlineData("foo>bar", null)]
+    [InlineData("foo|bar", null)]
+    [InlineData(" lead", null)]
+    [InlineData("trail ", null)]
+    [InlineData("---", null)]
+    public void ValidateAppNameMatchesDaemonRules(string input, string? expected)
+    {
+        Assert.Equal(expected, Flock.Tray.Settings.SitesPane.ValidateAppName(input));
+    }
+
+    [Fact]
+    public void ValidateAppNameEnforcesHostnameLengthLimit()
+    {
+        var maxLabel = new string('a', 63);
+        Assert.Equal(maxLabel, Flock.Tray.Settings.SitesPane.ValidateAppName(maxLabel));
+        Assert.Equal(maxLabel, Flock.Tray.Settings.SitesPane.ValidateAppName("--" + maxLabel + "--"));
+        Assert.Null(Flock.Tray.Settings.SitesPane.ValidateAppName(new string('a', 64)));
+    }
+
     private static Status.Site Site(string name, string php, string? problem = null, string? notice = null,
         List<Status.SiteDomain>? domains = null, string server = Status.SiteServer.FastCgi, Status.SiteFrankenPhp? frankenPhp = null, Status.SiteReverb? reverb = null) => new()
     {

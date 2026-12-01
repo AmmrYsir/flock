@@ -451,11 +451,11 @@ internal sealed partial class SitesPane : UserControl, ISettingsPane, ISiteDetai
 
             var rawName = nameBox.Text.Trim();
             var rawFolder = folderBox.Text.Trim();
-            var slug = AppSlug(rawName);
-            dialog.IsPrimaryButtonEnabled = slug.Length > 0 && rawFolder.Length > 0;
+            var slug = ValidateAppName(rawName);
+            dialog.IsPrimaryButtonEnabled = slug is not null && rawFolder.Length > 0;
 
             var scheme = securedCheck.IsChecked == true ? "https" : "http";
-            preview.Text = dialog.IsPrimaryButtonEnabled
+            preview.Text = slug is not null && rawFolder.Length > 0
                 ? $"{Path.Combine(rawFolder, rawName)} → {scheme}://{slug}.{tld}"
                 : Localization.Format(Strings.Sites_NewAppPreviewHint, scheme, tld);
         }
@@ -478,6 +478,10 @@ internal sealed partial class SitesPane : UserControl, ISettingsPane, ISiteDetai
 
         var appName = nameBox.Text.Trim();
         var parentDir = folderBox.Text.Trim();
+        if (ValidateAppName(appName) is null || parentDir.Length == 0)
+        {
+            return;
+        }
         var selected = SelectedTemplate();
         var createDb = dbCheck.IsChecked == true;
         var dbService = createDb && (dbServiceBox.SelectedItem as ComboBoxItem)?.Tag is string s && s.Length > 0 ? s : null;
@@ -522,6 +526,43 @@ internal sealed partial class SitesPane : UserControl, ISettingsPane, ISiteDetai
             builder.Append(c);
         }
         return builder.ToString().Trim('-');
+    }
+
+    /// <summary>Checks a project folder name against <c>apps.ValidateName</c> on the daemon and returns its hostname label.</summary>
+    internal static string? ValidateAppName(string folder)
+    {
+        if (folder.Length == 0
+            || folder is "." or ".."
+            || HasInvalidAppNameChar(folder)
+            || !string.Equals(folder.Trim(), folder, StringComparison.Ordinal)
+            || folder.EndsWith('.')
+            || IsReservedAppName(folder))
+        {
+            return null;
+        }
+        var slug = AppSlug(folder);
+        return slug.Length is > 0 and <= 63 ? slug : null;
+    }
+
+    private static bool HasInvalidAppNameChar(string name)
+    {
+        foreach (var c in name)
+        {
+            if (c is '/' or '\\' or ':' or '*' or '?' or '"' or '<' or '>' or '|')
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static bool IsReservedAppName(string name)
+    {
+        var dot = name.IndexOf('.', StringComparison.Ordinal);
+        var stem = dot >= 0 ? name[..dot] : name;
+        return stem.ToUpperInvariant() is "CON" or "PRN" or "AUX" or "NUL"
+            or "COM1" or "COM2" or "COM3" or "COM4" or "COM5" or "COM6" or "COM7" or "COM8" or "COM9"
+            or "LPT1" or "LPT2" or "LPT3" or "LPT4" or "LPT5" or "LPT6" or "LPT7" or "LPT8" or "LPT9";
     }
 
     private void SetNewAppBusy(bool busy)

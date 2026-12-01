@@ -944,4 +944,41 @@ public struct CreateAppRequest: Encodable, Sendable, Equatable {
         case php
         case secured
     }
+
+    private static let invalidNameCharacters: Set<UnicodeScalar> = Set(#"/\:*?"<>|"#.unicodeScalars)
+    private static let reservedNames: Set<String> = [
+        "CON", "PRN", "AUX", "NUL",
+        "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+    ]
+
+    /// Hostname label matching `config.SiteName` on the daemon.
+    public static func slug(_ name: String) -> String {
+        let mapped = name.lowercased().unicodeScalars.map { s -> Character in
+            ((s >= "a" && s <= "z") || (s >= "0" && s <= "9") || s == "-") ? Character(s) : "-"
+        }
+        return String(mapped).trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+    }
+
+    /// Checks a project folder name against `apps.ValidateName` on the daemon and returns its hostname label.
+    public static func validateName(_ folder: String) -> String? {
+        if folder.isEmpty
+            || folder == "."
+            || folder == ".."
+            || folder.unicodeScalars.contains(where: { invalidNameCharacters.contains($0) })
+            || folder.trimmingCharacters(in: .whitespacesAndNewlines) != folder
+            || folder.hasSuffix(".")
+            || isReservedName(folder)
+        {
+            return nil
+        }
+        let label = slug(folder)
+        guard !label.isEmpty, label.count <= 63 else { return nil }
+        return label
+    }
+
+    private static func isReservedName(_ name: String) -> Bool {
+        let stem = name.split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? ""
+        return reservedNames.contains(stem.uppercased())
+    }
 }

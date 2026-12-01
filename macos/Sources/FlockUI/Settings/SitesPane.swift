@@ -1474,7 +1474,7 @@ private extension SitesPane {
         creatingAppState.wrappedValue = true
         let targetPath = URL(fileURLWithPath: req.parentDir).appendingPathComponent(req.name).path
         let existedBefore = model.status?.sites.contains { $0.path == targetPath } ?? false
-        let fallbackName = appSlug(req.name)
+        let fallbackName = CreateAppRequest.slug(req.name)
         Task {
             defer { creatingAppState.wrappedValue = false }
             let outcome = await model.settings.perform { client in
@@ -1496,14 +1496,6 @@ private extension SitesPane {
             }
         }
     }
-}
-
-/// Hostname label matching `config.SiteName` on the daemon.
-private func appSlug(_ name: String) -> String {
-    let mapped = name.lowercased().unicodeScalars.map { s -> Character in
-        ((s >= "a" && s <= "z") || (s >= "0" && s <= "9") || s == "-") ? Character(s) : "-"
-    }
-    return String(mapped).trimmingCharacters(in: CharacterSet(charactersIn: "-"))
 }
 
 private struct NewAppSheet: View {
@@ -1548,8 +1540,9 @@ private struct NewAppSheet: View {
         let wantsDb = tmpl.requiresDb || dbState.wrappedValue
         let rawName = nameState.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
         let rawFolder = folderState.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        let slug = appSlug(rawName)
-        let valid = !slug.isEmpty && !rawFolder.isEmpty
+        let validatedSlug = CreateAppRequest.validateName(rawName)
+        let valid = validatedSlug != nil && !rawFolder.isEmpty
+        let slug = validatedSlug ?? ""
         let scheme = securedState.wrappedValue ? "https" : "http"
 
         VStack(alignment: .leading, spacing: 12) {
@@ -1626,6 +1619,7 @@ private struct NewAppSheet: View {
                 Button("common.cancel", role: .cancel) { cancel() }
                     .keyboardShortcut(.cancelAction)
                 Button("sites.new_app_create") {
+                    guard valid else { return }
                     create(CreateAppRequest(
                         name: rawName,
                         parentDir: rawFolder,

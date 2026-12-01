@@ -404,4 +404,25 @@ struct ClientTests {
         _ = try await authClient.createApp(CreateAppRequest(name: "my-app", parentDir: "/Users/demo/Sites"))
         #expect(StubProtocol.requests.map(\.authorization) == ["Bearer old", "Bearer new"])
     }
+
+    @Test func createAppValidateNameMatchesDaemonRules() {
+        #expect(CreateAppRequest.validateName("My Blog") == "my-blog")
+        #expect(CreateAppRequest.validateName("my_app_2") == "my-app-2")
+        #expect(CreateAppRequest.validateName("a..b") == "a--b")
+        #expect(CreateAppRequest.validateName(".con") == "con")
+        #expect(CreateAppRequest.validateName("Café App") == "caf--app")
+        let maxLabel = String(repeating: "a", count: 63)
+        #expect(CreateAppRequest.validateName(maxLabel) == maxLabel)
+        #expect(CreateAppRequest.validateName("--\(maxLabel)--") == maxLabel)
+
+        let badNames = [
+            "", ".", "..", "../x", "a/b", #"a\b"#, "a.",
+            "CON", "con.txt", "prn", "aux", "nul", "com1", "lpt9",
+            "foo:bar", "foo*bar", "foo?bar", #"foo"bar"#, "foo<bar", "foo>bar", "foo|bar",
+            " lead", "trail ", "---", String(repeating: "a", count: 64),
+        ]
+        for bad in badNames {
+            #expect(CreateAppRequest.validateName(bad) == nil)
+        }
+    }
 }
