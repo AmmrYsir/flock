@@ -348,6 +348,9 @@ Quit the app anyway? Flock keeps running.</value>
     <data name="Common_Retry" xml:space="preserve">
         <value>Retry</value>
     </data>
+    <data name="Common_Rust" xml:space="preserve">
+        <value>Rust</value>
+    </data>
     <data name="Common_Save" xml:space="preserve">
         <value>Save</value>
     </data>
@@ -2310,7 +2313,7 @@ Quit the app anyway? Flock keeps running.</value>
     </data>
     <data name="Sites_Type" xml:space="preserve">
         <value>Type</value>
-        <comment>A site's type: PHP or Node.js</comment>
+        <comment>A site's type: PHP, Node.js or Rust</comment>
     </data>
     <data name="Sites_Unpin" xml:space="preserve">
         <value>Unpin</value>

@@ -274,7 +274,7 @@ footer code { font-family: var(--mono); font-size: 0.75rem; color: var(--ink-sof
 {{$rootFile := placeholder "http.vars.flock_root_file"}}
 {{$rootSuggestions := list}}{{with placeholder "http.vars.flock_root_suggestions"}}{{$rootSuggestions = splitList "|" .}}{{end}}
 {{$rootPick := "<folder>"}}{{if $rootSuggestions}}{{$rootPick = first $rootSuggestions}}{{end}}
-{{/* Set for a Node.js site whose dev server doesn't answer yet: its name, the server's state
+{{/* Set for a Node.js or Rust site whose dev server doesn't answer yet: its name, the server's state
      (sleeping, starting, failed) and why it failed. */}}
 {{$nodeSite := placeholder "http.vars.flock_node_site"}}
 {{$nodeState := placeholder "http.vars.flock_node_state"}}
@@ -337,7 +337,7 @@ footer code { font-family: var(--mono); font-size: 0.75rem; color: var(--ink-sof
             <h1>The dev server stopped.</h1>
             <div class="host"><span class="scheme">{{if .Req.TLS}}https{{else}}http{{end}}://</span><span class="name">{{html .Host}}</span><span class="code">503</span></div>
             <p class="lead">
-                Flock runs <code>npm run dev</code> for <strong>{{html $nodeSite}}</strong>, but it exited{{if $nodeProblem}}: {{html $nodeProblem}}{{end}}.
+                Flock runs the dev server of <strong>{{html $nodeSite}}</strong>, but it exited{{if $nodeProblem}}: {{html $nodeProblem}}{{end}}.
                 Its output is in Flock, or <code>flock logs {{html $nodeSite}}</code>. Flock tries again in a moment.
             </p>
             <p class="waiting" data-wait data-page="node-{{html $nodeState}}">Your app shows here as soon as it answers&hellip;</p>
@@ -346,8 +346,8 @@ footer code { font-family: var(--mono); font-size: 0.75rem; color: var(--ink-sof
             <h1>Starting the dev server&hellip;</h1>
             <div class="host"><span class="scheme">{{if .Req.TLS}}https{{else}}http{{end}}://</span><span class="name">{{html .Host}}</span><span class="code">503</span></div>
             <p class="lead">
-                <strong>{{html $nodeSite}}</strong> is a Node.js app. Flock starts its dev server when it&rsquo;s visited,
-                and this page shows the app as soon as it answers.
+                Flock starts the dev server of <strong>{{html $nodeSite}}</strong> when it&rsquo;s visited,
+                and this page shows the app as soon as it answers. An app that compiles first takes longer.
             </p>
             <p class="waiting" data-wait data-page="node-{{html $nodeState}}">Waiting for the dev server&hellip;</p>
 {{else if $downSite}}

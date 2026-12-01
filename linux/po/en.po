@@ -1912,7 +1912,7 @@ msgstr "tenant1, a.b or {site}-2.{tld}"
 msgid "sites.tool_version_is_set_for"
 msgstr "{tool} {version} is set for this site on this machine (isolated)."
 
-#. A site's type: PHP or Node.js
+#. A site's type: PHP, Node.js or Rust
 msgid "sites.type"
 msgstr "Type"
 

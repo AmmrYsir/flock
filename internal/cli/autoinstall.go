@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -17,7 +18,50 @@ import (
 	"flock/internal/node"
 	"flock/internal/php"
 	"flock/internal/postgres"
+	"flock/internal/rust"
 )
+
+// rustMissingError reports that a Rust shim (cargo, rustc, ...) or the laravel one found neither
+// Flock's toolchain and Laravel CLI nor another on PATH.
+type rustMissingError struct{ tool string }
+
+func (e *rustMissingError) Error() string {
+	if e.tool == rust.CLITool {
+		return "the Laravel CLI is not installed (install it and Rust with `flock rust install`)"
+	}
+	return "Rust is not installed (install it with `flock rust install`)"
+}
+
+// installRust installs the Rust toolchain and the Laravel CLI, whichever is missing: an app made
+// with `laravel new` is compiled right away, so one comes with the other.
+func installRust(ctx context.Context, s *state, out io.Writer) error {
+	installer := &rust.Installer{Root: s.root, Catalog: s.binaries()}
+	for _, pkg := range []struct{ name, label string }{{rust.Toolchain, "Rust"}, {rust.CLI, "the Laravel CLI"}} {
+		// Someone's own Rust (rustup) is used as it is.
+		if own := rust.UserTool(os.Getenv("PATH"), filepath.Join(s.root, "bin"), "cargo"); pkg.name == rust.Toolchain && own != "" {
+			fmt.Fprintf(out, "using the Rust that is installed already (%s)\n", own)
+			continue
+		}
+		before := rust.Installed(s.root, pkg.name)
+		if before == "" {
+			fmt.Fprintf(out, "downloading %s…\n", pkg.label)
+		}
+		v, err := installer.Install(ctx, pkg.name)
+		if ctx.Err() != nil {
+			return fmt.Errorf("canceled — %s was not installed", pkg.label)
+		}
+		if err != nil {
+			return err
+		}
+		if v != before {
+			fmt.Fprintf(out, "installed %s %s\n", pkg.label, v)
+		}
+	}
+	if !rust.HasCompiler() {
+		fmt.Fprintf(out, "Rust builds with the system's C compiler, which isn't installed: %s.\n", rust.CompilerHint())
+	}
+	return nil
+}
 
 // phpMissingError reports that the PHP version a project (or the default) needs isn't installed.
 type phpMissingError struct{ minor string }
@@ -72,6 +116,7 @@ var (
 func offerInstall(ctx context.Context, s *state, err error) (bool, error) {
 	var phpErr *phpMissingError
 	var nodeErr *node.NotInstalledError
+	var rustErr *rustMissingError
 	var question string
 	var install func(ctx context.Context) error
 
@@ -93,6 +138,10 @@ func offerInstall(ctx context.Context, s *state, err error) (bool, error) {
 	case errors.As(err, &nodeErr):
 		question = fmt.Sprintf("Node.js %s isn't installed. Download and install it now?", nodeErr.Spec)
 		install = func(ctx context.Context) error { return installNode(ctx, s, nodeErr.Spec, os.Stderr) }
+
+	case errors.As(err, &rustErr):
+		question = "Rust and the Laravel CLI aren't installed. Download and install them now?"
+		install = func(ctx context.Context) error { return installRust(ctx, s, os.Stderr) }
 
 	// Valkey speaks Redis' protocol, and its valkey-cli is the same as redis-cli.
 	case errors.Is(err, errRedisMissing):

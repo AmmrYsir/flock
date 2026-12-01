@@ -361,7 +361,7 @@ internal sealed partial class DevServerSectionViewModel(ISiteDetailHost host, Ou
     public void Update(Status.Site value)
     {
         site = value;
-        server = value.IsNode ? value.NodeServer : null;
+        server = value.HasDevServer ? value.NodeServer : null;
         Refresh();
     }
 

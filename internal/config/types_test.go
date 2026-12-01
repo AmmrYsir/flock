@@ -32,6 +32,9 @@ func TestDetectType(t *testing.T) {
 		{"package.json without a dev script", map[string]string{"package.json": `{"scripts": {"build": "tsc"}}`}, TypePHP},
 		{"broken package.json", map[string]string{"package.json": `{`}, TypePHP},
 		{"Laravel with Vite", map[string]string{"package.json": `{"scripts": {"dev": "vite"}}`, "composer.json": "{}", "artisan": ""}, TypePHP},
+		{"Laravel for Rust", map[string]string{"package.json": devScript, "Cargo.toml": "[dependencies]\nlaravel-rust = { version = \"0.1\", features = [\"database-postgres\"] }\n"}, TypeRust},
+		{"Laravel for Rust, as a table", map[string]string{"Cargo.toml": "[dependencies.laravel-rust]\nversion = \"0.1\"\n"}, TypeRust},
+		{"another Rust project", map[string]string{"Cargo.toml": "[dependencies]\naxum = \"0.8\"\n"}, TypePHP},
 		{"plain PHP with a dev script", map[string]string{"package.json": devScript, "public/index.php": ""}, TypePHP},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

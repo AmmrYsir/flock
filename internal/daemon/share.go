@@ -36,7 +36,7 @@ func (d *daemon) StartShare(name string, allow []string, debug bool) error {
 			return fmt.Errorf("%s isn't served: %s", name, s.Problem)
 		}
 	}
-	if site.Kind() == config.TypeNode {
+	if site.DevServer() {
 		// Visitors reach the dev server: it runs while the share does (see sleepNodeSites).
 		if state, problem, done := d.wakeNode(name); done != nil {
 			done()

@@ -80,6 +80,8 @@ type daemon struct {
 	php       *php.Manager
 	// binaries is the manifest of prebuilt packages for the configured channel, shared by the managers.
 	binaries *binaries.Catalog
+	// rust is the install of Rust and the Laravel CLI for the first Laravel for Rust site.
+	rust rustInstall
 	// frankenphp installs FrankenPHP builds; restarts counts RestartSite calls per site (see
 	// frankenphp.Site.Restart), reverbRestarts RestartReverb calls (see reverb.Site.Restart).
 	frankenphp     *frankenphp.Manager
@@ -716,14 +718,14 @@ func (d *daemon) reload() error {
 		}
 
 		status.Type = site.Kind()
-		if site.Kind() == config.TypeNode {
+		if site.DevServer() {
 			// Served by its dev server, which the first request starts (see wakeNode).
 			port := d.nodePort(site.Name, takenPorts)
 			takenPorts[port] = true
-			spec := d.nodeSpec(cfg, site, port, nodeVersion.Version)
+			spec := d.nodeSpec(cfg, site, port, nodeVersion.Version, scheme+"://"+domain+portSuffix(scheme, cfg))
 			nodeSpecs[site.Name], nodePorts[site.Name] = spec, port
 			status.Server, status.Worker, status.OctaneAvailable, status.ReverbAvailable, status.PHP = "", "", false, false, ""
-			status.NodeServer = &api.SiteNodeServer{State: api.NodeSleeping, Port: port, Command: spec.Shell, Log: spec.Name, Problem: nodeSiteProblem(site)}
+			status.NodeServer = &api.SiteNodeServer{State: api.NodeSleeping, Port: port, Command: spec.Shell, Log: spec.Name, Problem: d.devSiteProblem(site, spec.Env)}
 			if d.node.isAwake(site.Name) && !runningAsRoot() {
 				d.procs.Ensure(spec)
 				keep[spec.Name] = true
