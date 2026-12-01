@@ -420,6 +420,47 @@ public sealed class SitesWorkflowTests : IDisposable
         Assert.Null(Flock.Tray.Settings.SitesPane.ValidateAppName(new string('a', 64)));
     }
 
+    [Fact]
+    public async Task CreateAppReportsOutcomeUnknownOnlyForAmbiguousTransportFailures()
+    {
+        handler.DropCreateApp = true;
+        var (droppedOutcome, droppedUnknown) = await service.CreateAppAsync("my-app", @"C:\Sites", "php", db: false);
+        Assert.Equal(OperationOutcome.Failed, droppedOutcome);
+        Assert.True(droppedUnknown);
+        Assert.Equal(Strings.App_OutcomeUnknown, service.ErrorFor("my-app"));
+        Assert.Equal(1, handler.StatusReads);
+
+        handler.DropCreateApp = false;
+        handler.FailCreateApp = true;
+        var (serverOutcome, serverUnknown) = await service.CreateAppAsync("my-app", @"C:\Sites", "php", db: false);
+        Assert.Equal(OperationOutcome.Failed, serverOutcome);
+        Assert.False(serverUnknown);
+        Assert.Equal("create failed", service.ErrorFor("my-app"));
+        Assert.Equal(2, handler.StatusReads);
+
+        handler.FailCreateApp = false;
+        var (okOutcome, okUnknown) = await service.CreateAppAsync("my-app", @"C:\Sites", "php", db: false);
+        Assert.Equal(OperationOutcome.Succeeded, okOutcome);
+        Assert.False(okUnknown);
+        Assert.Null(service.ErrorFor("my-app"));
+        Assert.Equal(3, handler.StatusReads);
+    }
+
+    [Theory]
+    [InlineData(OperationOutcome.Succeeded, false, false, true)]
+    [InlineData(OperationOutcome.Succeeded, false, true, true)]
+    [InlineData(OperationOutcome.Failed, true, false, true)]
+    [InlineData(OperationOutcome.Failed, true, true, false)]
+    [InlineData(OperationOutcome.Failed, false, false, false)]
+    [InlineData(OperationOutcome.Failed, false, true, false)]
+    [InlineData(OperationOutcome.Rejected, false, false, false)]
+    [InlineData(OperationOutcome.Canceled, false, false, false)]
+    public void ShouldSelectCreatedAppHandlesSuccessAndAmbiguousOutcomes(
+        OperationOutcome outcome, bool outcomeUnknown, bool existedBefore, bool expected)
+    {
+        Assert.Equal(expected, Flock.Tray.Settings.SitesPane.ShouldSelectCreatedApp(outcome, outcomeUnknown, existedBefore));
+    }
+
     private static Status.Site Site(string name, string php, string? problem = null, string? notice = null,
         List<Status.SiteDomain>? domains = null, string server = Status.SiteServer.FastCgi, Status.SiteFrankenPhp? frankenPhp = null, Status.SiteReverb? reverb = null) => new()
     {
@@ -443,6 +484,8 @@ public sealed class SitesWorkflowTests : IDisposable
         public bool FailLink { get; set; }
         public bool FailUpdate { get; set; }
         public bool FailShare { get; set; }
+        public bool FailCreateApp { get; set; }
+        public bool DropCreateApp { get; set; }
         public bool HoldLink { get; set; }
         public bool HoldShare { get; set; }
         public int LinkWrites { get; private set; }
@@ -458,6 +501,16 @@ public sealed class SitesWorkflowTests : IDisposable
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var path = request.RequestUri!.AbsolutePath;
+            if (path == "/v1/apps" && request.Method == HttpMethod.Post)
+            {
+                if (DropCreateApp)
+                {
+                    throw new HttpRequestException("connection dropped");
+                }
+                return FailCreateApp
+                    ? Json("{\"error\":\"create failed\"}", HttpStatusCode.BadRequest)
+                    : Json("{\"sites\":[{\"name\":\"my-app\",\"domain\":\"my-app.test\",\"php\":\"8.3\"}]}");
+            }
             if (path == "/v1/sites" && request.Method == HttpMethod.Post)
             {
                 LinkWrites++;

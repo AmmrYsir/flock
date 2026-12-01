@@ -478,7 +478,7 @@ internal sealed partial class SitesPane : UserControl, ISettingsPane, ISiteDetai
 
         var appName = nameBox.Text.Trim();
         var parentDir = folderBox.Text.Trim();
-        if (ValidateAppName(appName) is null || parentDir.Length == 0)
+        if (ValidateAppName(appName) is not { } fallbackName || parentDir.Length == 0)
         {
             return;
         }
@@ -486,15 +486,16 @@ internal sealed partial class SitesPane : UserControl, ISettingsPane, ISiteDetai
         var createDb = dbCheck.IsChecked == true;
         var dbService = createDb && (dbServiceBox.SelectedItem as ComboBoxItem)?.Tag is string s && s.Length > 0 ? s : null;
         var secured = securedCheck.IsChecked == true;
+        var targetPath = Path.Combine(parentDir, appName);
+        var existedBefore = FindCreatedSite(Model.Status, targetPath, fallbackName) is not null;
+        pendingNewApp = null;
 
         SetNewAppBusy(true);
         try
         {
-            var outcome = await Model.Sites.CreateAppAsync(appName, parentDir, selected.Name, createDb, dbService, secured);
-            if (outcome == OperationOutcome.Succeeded)
+            var (outcome, outcomeUnknown) = await Model.Sites.CreateAppAsync(appName, parentDir, selected.Name, createDb, dbService, secured);
+            if (ShouldSelectCreatedApp(outcome, outcomeUnknown, existedBefore))
             {
-                var targetPath = Path.Combine(parentDir, appName);
-                var fallbackName = AppSlug(appName);
                 if (FindCreatedSite(Model.Status, targetPath, fallbackName) is { } created)
                 {
                     pendingNewApp = null;
@@ -511,6 +512,9 @@ internal sealed partial class SitesPane : UserControl, ISettingsPane, ISiteDetai
             SetNewAppBusy(false);
         }
     }
+
+    internal static bool ShouldSelectCreatedApp(OperationOutcome outcome, bool outcomeUnknown, bool existedBefore) =>
+        outcome == OperationOutcome.Succeeded || (outcome == OperationOutcome.Failed && outcomeUnknown && !existedBefore);
 
     private static Status.Site? FindCreatedSite(Status? status, string path, string fallbackName) =>
         status?.Sites.FirstOrDefault(site => string.Equals(site.Path, path, StringComparison.OrdinalIgnoreCase))

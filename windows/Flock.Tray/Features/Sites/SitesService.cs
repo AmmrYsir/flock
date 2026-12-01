@@ -59,8 +59,24 @@ public sealed class SitesService : IAsyncDisposable
         ];
     }
 
-    public Task<OperationOutcome> CreateAppAsync(string name, string parentDir, string type, bool db, string? dbService = null, bool secured = false, CancellationToken token = default) =>
-        MutateAsync("create-app", name, (_, cancellationToken) => client.CreateAppAsync(name, parentDir, type, db, dbService, secured: secured, cancellationToken: cancellationToken), token);
+    public async Task<(OperationOutcome Outcome, bool OutcomeUnknown)> CreateAppAsync(
+        string name, string parentDir, string type, bool db, string? dbService = null, bool secured = false, CancellationToken token = default)
+    {
+        var outcomeUnknown = false;
+        var outcome = await MutateAsync("create-app", name, async (_, cancellationToken) =>
+        {
+            try
+            {
+                await client.CreateAppAsync(name, parentDir, type, db, dbService, secured: secured, cancellationToken: cancellationToken);
+            }
+            catch (FlockRequestOutcomeUnknownException)
+            {
+                outcomeUnknown = true;
+                throw;
+            }
+        }, token);
+        return (outcome, outcome == OperationOutcome.Failed && outcomeUnknown);
+    }
 
     public Task<OperationOutcome> UnlinkAsync(string site, CancellationToken token = default) =>
         MutateAsync(Key(site), site, (_, cancellationToken) => client.UnlinkSiteAsync(site, cancellationToken), token);
