@@ -286,7 +286,8 @@ func newSecureCommand(on bool) *cobra.Command {
 			}
 			url := scheme + "://" + s.cfg.Domain(site)
 			cmd.Printf("%s → %s\n", site.Name, url)
-			if appURL := envValue(filepath.Join(site.Path, ".env"), "APP_URL"); appURL != "" && appURL != url {
+			// A Rust app is given its address by Flock, whatever its .env says.
+			if appURL := envValue(filepath.Join(site.Path, ".env"), "APP_URL"); appURL != "" && appURL != url && site.Kind() != config.TypeRust {
 				cmd.Printf("hint: set APP_URL=%s in .env (it is %s) — Laravel's URLs and Vite's HTTPS dev server use it\n", url, appURL)
 			}
 			return nil
