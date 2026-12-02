@@ -20,10 +20,11 @@ import (
 	"flock/internal/php"
 	"flock/internal/postgres"
 	"flock/internal/project"
+	"flock/internal/rust"
 )
 
 // tools are the commands Flock puts on PATH as shims.
-var tools = append([]string{"php", "composer", "node", "npm", "npx", "redis-cli", "valkey-cli"}, postgres.ClientTools...)
+var tools = slices.Concat([]string{"php", "composer", "node", "npm", "npx", "redis-cli", "valkey-cli", rust.CLITool}, rust.Tools, postgres.ClientTools)
 
 // cliAliases are other names for the flock command, installed next to it. On Linux `flk` is also
 // the one that never hands a call to util-linux's flock (see PassThrough).
@@ -186,6 +187,29 @@ func resolveTool(s *state, cwd, tool string, args []string) (path string, argv, 
 			args = append([]string{"-p", strconv.Itoa(port)}, args...)
 		}
 		return path, append([]string{path}, args...), nil, nil
+	}
+
+	if tool == rust.CLITool || slices.Contains(rust.Tools, tool) {
+		// The toolchain is the user's own when they have one (rustup), else Flock's. The Laravel CLI
+		// is Flock's when it is installed, else whatever laravel is on PATH past Flock's shims.
+		shims := filepath.Join(s.root, "bin")
+		if tool != rust.CLITool {
+			if path = rust.UserTool(os.Getenv("PATH"), shims, tool); path != "" {
+				return path, append([]string{path}, args...), nil, nil
+			}
+		}
+		if path = rust.Binary(s.root, tool); path != "" && fileExists(path) {
+			if dirs := rust.Path(s.root); dirs != "" && tool != rust.CLITool {
+				env = []string{"PATH=" + dirs + string(os.PathListSeparator) + os.Getenv("PATH")}
+			}
+			return path, append([]string{path}, args...), env, nil
+		}
+		if tool == rust.CLITool {
+			if path = rust.Other(os.Getenv("PATH"), shims, tool); path != "" {
+				return path, append([]string{path}, args...), nil, nil
+			}
+		}
+		return "", nil, nil, &rustMissingError{tool: tool}
 	}
 
 	if slices.Contains(postgres.ClientTools, tool) {
