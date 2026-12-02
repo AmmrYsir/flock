@@ -82,6 +82,8 @@ type daemon struct {
 	binaries *binaries.Catalog
 	// rust is the install of Rust and the Laravel CLI for the first Laravel for Rust site.
 	rust rustInstall
+	// laravel keeps the Laravel CLI installed and current.
+	laravel laravelCLI
 	// frankenphp installs FrankenPHP builds; restarts counts RestartSite calls per site (see
 	// frankenphp.Site.Restart), reverbRestarts RestartReverb calls (see reverb.Site.Restart).
 	frankenphp     *frankenphp.Manager
@@ -334,6 +336,9 @@ func Run(ctx context.Context, cfg Config) error {
 	// The first run installs the default PHP and Node.js once a manifest arrives (reload already
 	// started it from the cached one).
 	d.binaries.OnChange(d.ensureDefaults)
+	// The Laravel CLI comes with Flock too, and is kept at the newest the channel has.
+	d.binaries.OnChange(d.ensureLaravelCLI)
+	d.ensureLaravelCLI()
 
 	ln, err := net.Listen("unix", socket)
 	if err != nil {

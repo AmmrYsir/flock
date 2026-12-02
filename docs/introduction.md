@@ -7,7 +7,7 @@ Flock is a free, open-source local development environment for Laravel on **Wind
 - **Sites**: every project is served on a `.test` domain, optionally over HTTPS with a locally trusted certificate.
 - **PHP**: versions 8.1 to 8.5 side by side (on Windows also 7.4 and 8.0), with the common extensions built in and Xdebug ready to switch on.
 - **Node.js**: official builds from Node 16 up, chosen per project from `.nvmrc` or `.flockrc`.
-- **Rust**: the Rust toolchain and the Laravel CLI for [Laravel for Rust](rust.md) apps, installed when you first need them.
+- **Rust**: the Laravel CLI and the Rust toolchain for [Laravel for Rust](rust.md) apps. The toolchain is installed when you first need it.
 - **Services**: PostgreSQL, MySQL, MariaDB, MongoDB, Valkey, Redis, Meilisearch, Typesense and RustFS.
 - **Tools**: a mail catcher, a `dump()` viewer, a Laravel log viewer and one-click Xdebug.
 

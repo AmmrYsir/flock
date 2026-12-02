@@ -27,6 +27,49 @@ type rustInstall struct {
 	err     string
 }
 
+// laravelCLI is the daemon keeping the Laravel CLI installed and current: it comes with Flock, as
+// Composer does, so `laravel new` works before there is a site, and follows the manifest's newest.
+type laravelCLI struct {
+	mu      sync.Mutex
+	running bool
+	failed  string // the version whose install failed: tried again when the manifest has another
+}
+
+// ensureLaravelCLI installs the newest Laravel CLI the channel has, unless it is installed. It
+// doesn't block on the download. It runs at start and after every manifest fetch that changed
+// something. The Rust toolchain isn't installed here: it is big, and comes when it is first needed.
+func (d *daemon) ensureLaravelCLI() {
+	if d.binaries == nil {
+		return
+	}
+	latest, ok := rust.Latest(d.binaries.Manifest(), rust.CLI)
+	if !ok || latest.Version == rust.Installed(d.root, rust.CLI) {
+		return
+	}
+	l := &d.laravel
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.running || l.failed == latest.Version {
+		return
+	}
+	l.running = true
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+		defer cancel()
+		_, err := (&rust.Installer{Root: d.root, Catalog: d.binaries}).Install(ctx, rust.CLI)
+		l.mu.Lock()
+		l.running, l.failed = false, ""
+		if err != nil {
+			l.failed = latest.Version
+		}
+		l.mu.Unlock()
+		if err == nil {
+			// A Rust site waiting for it loses its problem.
+			_ = d.reload()
+		}
+	}()
+}
+
 // rustInstalling reports whether the install runs, and for how many seconds.
 func (d *daemon) rustInstalling() (seconds int, running bool) {
 	r := &d.rust
