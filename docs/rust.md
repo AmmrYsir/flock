@@ -40,7 +40,7 @@ flock logs my-app        # the output of laravel dev
 
 If Rust or the Laravel CLI is missing when a Rust app is first served, Flock installs them in the background, and the site says so until they are there.
 
-A Rust app can't be [shared](sharing.md) yet.
+A Rust app can be [shared](sharing.md#rust-apps) at a public address like any other site.
 
 ## The database
 
