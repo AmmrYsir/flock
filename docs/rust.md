@@ -9,7 +9,7 @@ cd ~/Code            # a parked folder
 laravel new my-app --rust
 ```
 
-The `laravel` command comes with Flock, which keeps it at the newest release, and it makes PHP apps too (`laravel new my-app --php`). Flock's `laravel` is the one that runs: if you installed Laravel's installer with Composer before, `flock rust list` says when that one comes first on your PATH.
+The `laravel` command comes with Flock, which keeps it at the newest release, and it makes PHP apps too (`laravel new my-app --php`). If you installed Laravel's installer with Composer before, your shell runs whichever `laravel` comes first on your PATH. `flock rust list` says when that is the old one: put Flock's `bin` folder, which it names, ahead of it.
 
 Rust itself is a large download, so Flock gets it the first time a Rust app needs it: `laravel new` downloads it while it makes the app, from Flock's signed package list. The app is then at `http://my-app.test`.
 

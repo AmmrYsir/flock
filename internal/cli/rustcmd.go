@@ -5,7 +5,6 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -59,7 +58,7 @@ func newRustCommand() *cobra.Command {
 				cmd.Println("Laravel CLI: not installed (Flock installs it when it starts, and when laravel is first run)")
 			}
 			// Flock's laravel only runs when its shims come first on PATH.
-			if first, err := exec.LookPath(rust.CLITool); err == nil && !strings.EqualFold(evalDir(filepath.Dir(first)), evalDir(shims)) {
+			if first, err := exec.LookPath(rust.CLITool); err == nil && !sameFolder(filepath.Dir(first), shims) {
 				cmd.Printf("another laravel comes before Flock's on PATH: %s — put %s first to use Flock's\n", first, shims)
 			}
 			if !rust.HasCompiler() {
@@ -73,10 +72,13 @@ func newRustCommand() *cobra.Command {
 	return cmd
 }
 
-// evalDir is dir with its symlinks resolved, or dir itself when it can't be.
-func evalDir(dir string) string {
-	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
-		return resolved
+// sameFolder reports whether two paths are one folder, whatever their spelling (symlinks, case
+// on a file system that ignores it).
+func sameFolder(a, b string) bool {
+	ia, errA := os.Stat(a)
+	ib, errB := os.Stat(b)
+	if errA != nil || errB != nil {
+		return filepath.Clean(a) == filepath.Clean(b)
 	}
-	return filepath.Clean(dir)
+	return os.SameFile(ia, ib)
 }

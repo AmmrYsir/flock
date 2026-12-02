@@ -32,12 +32,21 @@ type rustInstall struct {
 type laravelCLI struct {
 	mu      sync.Mutex
 	running bool
-	failed  string // the version whose install failed: tried again when the manifest has another
+	// failures counts the installs that failed in a row, and retry is the timer of the next try:
+	// a download that fails (no network at start) is tried again, at longer and longer intervals.
+	failures int
+	retry    *time.Timer
+}
+
+// laravelRetry is how long after its n-th failure in a row the install is tried again: a minute,
+// doubling up to an hour.
+func laravelRetry(n int) time.Duration {
+	return min(time.Minute<<min(n-1, 6), time.Hour)
 }
 
 // ensureLaravelCLI installs the newest Laravel CLI the channel has, unless it is installed. It
-// doesn't block on the download. It runs at start and after every manifest fetch that changed
-// something. The Rust toolchain isn't installed here: it is big, and comes when it is first needed.
+// doesn't block on the download. It runs at start, after every manifest fetch that changed
+// something, and again a while after an install that failed. The Rust toolchain isn't installed here: it is big, and comes when it is first needed.
 func (d *daemon) ensureLaravelCLI() {
 	if d.binaries == nil {
 		return
@@ -49,8 +58,12 @@ func (d *daemon) ensureLaravelCLI() {
 	l := &d.laravel
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.running || l.failed == latest.Version {
+	if l.running {
 		return
+	}
+	if l.retry != nil {
+		l.retry.Stop()
+		l.retry = nil
 	}
 	l.running = true
 	go func() {
@@ -58,9 +71,12 @@ func (d *daemon) ensureLaravelCLI() {
 		defer cancel()
 		_, err := (&rust.Installer{Root: d.root, Catalog: d.binaries}).Install(ctx, rust.CLI)
 		l.mu.Lock()
-		l.running, l.failed = false, ""
+		l.running = false
 		if err != nil {
-			l.failed = latest.Version
+			l.failures++
+			l.retry = time.AfterFunc(laravelRetry(l.failures), d.ensureLaravelCLI)
+		} else {
+			l.failures = 0
 		}
 		l.mu.Unlock()
 		if err == nil {
