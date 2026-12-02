@@ -59,6 +59,12 @@ func newExecCommand() *cobra.Command {
 			}
 
 			path, argv, env, err := resolveTool(s, cwd, args[0], args[1:])
+			// The Laravel CLI comes with Flock, and Rust with the Laravel CLI's first need of it.
+			if installed, installErr := installMissingRust(cmd.Context(), s, err); installErr != nil {
+				return installErr
+			} else if installed {
+				path, argv, env, err = resolveTool(s, cwd, args[0], args[1:])
+			}
 			// A missing PHP or Node version (on Windows also Redis or the PostgreSQL client tools): offer
 			// to install it, then run the command after all.
 			if err != nil && interactive() {
@@ -191,7 +197,9 @@ func resolveTool(s *state, cwd, tool string, args []string) (path string, argv, 
 
 	if tool == rust.CLITool || slices.Contains(rust.Tools, tool) {
 		// The toolchain is the user's own when they have one (rustup), else Flock's. The Laravel CLI
-		// is Flock's when it is installed, else whatever laravel is on PATH past Flock's shims.
+		// is always Flock's, which it keeps current: another laravel on PATH (Composer's installer)
+		// is an older tool that knows nothing of Rust apps. A missing one is installed (see
+		// installMissingRust).
 		shims := filepath.Join(s.root, "bin")
 		if tool != rust.CLITool {
 			if path = rust.UserTool(os.Getenv("PATH"), shims, tool); path != "" {
@@ -202,12 +210,11 @@ func resolveTool(s *state, cwd, tool string, args []string) (path string, argv, 
 			if dirs := rust.Path(s.root); dirs != "" && tool != rust.CLITool {
 				env = []string{"PATH=" + dirs + string(os.PathListSeparator) + os.Getenv("PATH")}
 			}
-			return path, append([]string{path}, args...), env, nil
-		}
-		if tool == rust.CLITool {
-			if path = rust.Other(os.Getenv("PATH"), shims, tool); path != "" {
-				return path, append([]string{path}, args...), nil, nil
+			if tool == rust.CLITool {
+				// What it runs (cargo, for a Rust app) may install Rust without asking.
+				env = []string{laravelCLIEnv + "=1"}
 			}
+			return path, append([]string{path}, args...), env, nil
 		}
 		return "", nil, nil, &rustMissingError{tool: tool}
 	}

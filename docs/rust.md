@@ -9,7 +9,9 @@ cd ~/Code            # a parked folder
 laravel new my-app --rust
 ```
 
-The first time, `laravel` asks whether to download Rust and the Laravel CLI, and installs both from Flock's signed package list. The app is then at `http://my-app.test`.
+The `laravel` command comes with Flock, which keeps it at the newest release, and it makes PHP apps too (`laravel new my-app --php`). If you installed Laravel's installer with Composer before, your shell runs whichever `laravel` comes first on your PATH. `flock rust list` says when that is the old one: put Flock's `bin` folder, which it names, ahead of it.
+
+Rust itself is a large download, so Flock gets it the first time a Rust app needs it: `laravel new` downloads it while it makes the app, from Flock's signed package list. The app is then at `http://my-app.test`.
 
 Rust builds with your system's C compiler. On macOS that is Apple's Command Line Tools (`xcode-select --install`), on Linux your distribution's compiler package (`build-essential`, `base-devel` or `gcc`). On Windows the toolchain Flock installs links by itself.
 
@@ -38,7 +40,7 @@ flock logs my-app        # the output of laravel dev
 ```
 :::
 
-If Rust or the Laravel CLI is missing when a Rust app is first served, Flock installs them in the background, and the site says so until they are there.
+If Rust is missing when a Rust app is first served, Flock installs it in the background, and the site says so until it is there.
 
 A Rust app can be [shared](sharing.md#rust-apps) at a public address like any other site.
 
@@ -71,6 +73,8 @@ Flock has one version of each, the newest release, with `cargo`, `rustc`, `rustd
 flock rust install       # install them, or update to the newest
 flock rust list          # what the commands run
 ```
+
+Flock updates the Laravel CLI by itself when a new release is out. Rust stays at the version it was installed with until you run `flock rust install`.
 
 If you have Rust already, installed with rustup, Flock uses yours and installs only the Laravel CLI.
 

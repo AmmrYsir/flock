@@ -161,6 +161,10 @@ func (i *Installer) Install(ctx context.Context, pkg string) (string, error) {
 		return "", fmt.Errorf("%s %s: %w", name(pkg), release.Version, err)
 	}
 	if err := os.Rename(unpacked, dest); err != nil {
+		// Another install of this release (the daemon's and a shim's at once) put it there first.
+		if _, statErr := os.Stat(dest); statErr == nil {
+			return release.Version, nil
+		}
 		return "", err
 	}
 	// One version of each: the older ones go.

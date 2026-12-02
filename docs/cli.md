@@ -63,7 +63,7 @@ In scripts, `flock install` and `flock uninstall` exit with `0` when they're don
 | `flock node install <version>` | Install the newest release of a Node.js major, e.g. `22` |
 | `flock node list` | List installed Node.js versions |
 | `flock node default <major>` | Set the default Node.js version |
-| `flock rust install` | Install Rust and the Laravel CLI, or update them to the newest release |
+| `flock rust install` | Install Rust and the Laravel CLI, or update them to the newest release (Flock installs both by itself: the Laravel CLI with Flock, Rust when a Rust app first needs it) |
 | `flock rust list` | Show the Rust and Laravel CLI the commands run |
 | `flock isolate <php\|node> <version> [--site <site>]` | Use a version for this site, on this machine only |
 | `flock unisolate <php\|node> [--site <site>]` | Remove an isolation |
