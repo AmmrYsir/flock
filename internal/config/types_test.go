@@ -39,6 +39,11 @@ func TestDetectType(t *testing.T) {
 		{"Laravel for Rust, in a workspace's dependencies", map[string]string{"Cargo.toml": "[workspace.dependencies]\nlaravel-rust = \"0.1\"\n"}, TypeRust},
 		{"the name outside the dependencies", map[string]string{"Cargo.toml": "[dependencies]\naxum = \"0.8\"\n\n[package.metadata]\nlaravel-rust = false\n", "composer.json": "{}"}, TypePHP},
 		{"a build dependency isn't the app's", map[string]string{"Cargo.toml": "[features]\nlaravel-rust = []\n"}, TypePHP},
+		{"a dev dependency", map[string]string{"package.json": devScript, "Cargo.toml": "[dev-dependencies]\nlaravel-rust = \"0.1\"\n"}, TypeNode},
+		{"a dev dependency, as a table", map[string]string{"package.json": devScript, "Cargo.toml": "[dev-dependencies.laravel-rust]\nversion = \"0.1\"\n"}, TypeNode},
+		{"a build dependency, as a table", map[string]string{"package.json": devScript, "Cargo.toml": "[build-dependencies.laravel-rust]\nversion = \"0.1\"\n"}, TypeNode},
+		{"a target's build dependency, as a table", map[string]string{"Cargo.toml": "[target.'cfg(unix)'.build-dependencies.laravel-rust]\nversion = \"0.1\"\n"}, TypePHP},
+		{"Laravel for Rust, as a target's table", map[string]string{"Cargo.toml": "[target.'cfg(unix)'.dependencies.laravel-rust]\nversion = \"0.1\"\n"}, TypeRust},
 		{"another Rust project", map[string]string{"Cargo.toml": "[dependencies]\naxum = \"0.8\"\n"}, TypePHP},
 		{"plain PHP with a dev script", map[string]string{"package.json": devScript, "public/index.php": ""}, TypePHP},
 	} {

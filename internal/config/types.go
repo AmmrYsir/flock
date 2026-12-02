@@ -72,7 +72,7 @@ const laravelRustCrate = "laravel-rust"
 // IsLaravelRust reports whether the project in dir is a Laravel for Rust app: its Cargo.toml
 // depends on laravel-rust, as a key of a dependencies table ([dependencies], a target's, or a
 // workspace's) or as a table of its own ([dependencies.laravel-rust]). The name elsewhere, in
-// [package.metadata] say, doesn't count.
+// [package.metadata] say, or as a dev or build dependency, doesn't count.
 func IsLaravelRust(dir string) bool {
 	data, err := os.ReadFile(filepath.Join(dir, "Cargo.toml"))
 	if err != nil {
@@ -82,7 +82,7 @@ func IsLaravelRust(dir string) bool {
 	for _, line := range strings.Split(string(data), "\n") {
 		if m := cargoTable.FindStringSubmatch(line); m != nil {
 			table := strings.NewReplacer(`"`, "", "'", "", " ", "").Replace(m[1])
-			if strings.HasSuffix(table, "dependencies."+laravelRustCrate) {
+			if table == "dependencies."+laravelRustCrate || strings.HasSuffix(table, ".dependencies."+laravelRustCrate) {
 				return true
 			}
 			dependencies = table == "dependencies" || strings.HasSuffix(table, ".dependencies")
