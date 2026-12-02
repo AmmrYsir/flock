@@ -15,7 +15,7 @@ import (
 // rustShare runs the embedded Caddy with a Laravel for Rust app's share in front of a stand-in for
 // the app's server, while Vite's dev server "runs" (public/hot) and a build exists. It returns a
 // function that requests a path of the share.
-func rustShare(t *testing.T, debug bool) func(path string, header map[string]string) (int, http.Header, string) {
+func rustShare(t *testing.T, debug bool) (string, func(path string, header map[string]string) (int, http.Header, string)) {
 	t.Helper()
 	dir, err := os.MkdirTemp("", "flock-rust-share-test-")
 	if err != nil {
@@ -60,6 +60,17 @@ RefreshRuntime.injectIntoGlobalHook(window)
 				w.Header().Set("Content-Type", "text/html; charset=utf-8")
 				w.WriteHeader(http.StatusInternalServerError)
 				fmt.Fprint(w, `<html><body class="laravel-error debug">src/http/controllers/home.rs:12 DB_PASSWORD</body></html>`)
+			case "/hinted", "/hinted-page":
+				// Early Hints come before the response, whose status is the one that counts.
+				w.Header().Set("Link", "</build/assets/app-3c4d.css>; rel=preload; as=style")
+				w.WriteHeader(http.StatusEarlyHints)
+				w.Header().Set("Content-Type", "text/html; charset=utf-8")
+				if r.URL.Path == "/hinted" {
+					w.WriteHeader(http.StatusInternalServerError)
+					fmt.Fprint(w, `<html><body>home.rs:12 DB_PASSWORD</body></html>`)
+					return
+				}
+				fmt.Fprint(w, `<html><head><script type="module" src="http://localhost:5173/resources/js/app.tsx"></script></head></html>`)
 			case "/api/broken":
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusInternalServerError)
@@ -83,7 +94,7 @@ RefreshRuntime.injectIntoGlobalHook(window)
 	t.Cleanup(func() { _ = Stop() })
 
 	client := &http.Client{Timeout: 5 * time.Second}
-	return func(path string, header map[string]string) (int, http.Header, string) {
+	return public, func(path string, header map[string]string) (int, http.Header, string) {
 		t.Helper()
 		req, _ := http.NewRequest(http.MethodGet, fmt.Sprintf("http://127.0.0.1:%d%s", share.Port, path), nil)
 		req.Host = "quiet-river-lamp.trycloudflare.com"
@@ -101,7 +112,7 @@ RefreshRuntime.injectIntoGlobalHook(window)
 }
 
 func TestServesARustAppsShareThroughCaddy(t *testing.T) {
-	get := rustShare(t, false)
+	public, get := rustShare(t, false)
 
 	// The page gets the build in place of the Vite dev server's tags, from the app's own server.
 	code, _, body := get("/", nil)
@@ -123,6 +134,23 @@ func TestServesARustAppsShareThroughCaddy(t *testing.T) {
 	if code != http.StatusInternalServerError || body != maskedJSON || header.Get("Content-Type") != "application/json" {
 		t.Errorf("/api/broken: %d %s %q", code, header.Get("Content-Type"), body)
 	}
+	// Also after Early Hints, with and without Vite's dev server running.
+	for _, hot := range []bool{true, false} {
+		if !hot {
+			if err := os.Remove(filepath.Join(public, "hot")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if code, _, body := get("/hinted", nil); code != http.StatusInternalServerError || !strings.Contains(body, "<h1>Server Error</h1>") || strings.Contains(body, "DB_PASSWORD") {
+			t.Errorf("/hinted (hot %v): %d %q", hot, code, body)
+		}
+		if code, _, body := get("/hinted-page", nil); code != http.StatusOK || hot == strings.Contains(body, "localhost:5173") {
+			t.Errorf("/hinted-page (hot %v): %d %q", hot, code, body)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(public, "hot"), []byte("http://localhost:5173"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	// Anything else is the app's.
 	if code, _, body := get("/missing", nil); code != http.StatusNotFound || !strings.Contains(body, "the app's own 404") {
 		t.Errorf("/missing: %d %q", code, body)
@@ -140,7 +168,7 @@ func TestServesARustAppsShareThroughCaddy(t *testing.T) {
 }
 
 func TestARustAppsShareInDebugModeShowsItsErrors(t *testing.T) {
-	get := rustShare(t, true)
+	_, get := rustShare(t, true)
 
 	if code, _, body := get("/broken", nil); code != http.StatusInternalServerError || !strings.Contains(body, "home.rs:12") {
 		t.Errorf("/broken: %d %q", code, body)

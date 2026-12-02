@@ -237,6 +237,10 @@ func (w *maskWriter) WriteHeader(status int) {
 	if w.wroteHeader {
 		return
 	}
+	if informational(status) {
+		w.ResponseWriter.WriteHeader(status)
+		return
+	}
 	w.wroteHeader = true
 	if status < 500 {
 		w.ResponseWriter.WriteHeader(status)
@@ -384,8 +388,18 @@ func rewrites(status int, h http.Header) bool {
 	return err == nil && mt == "text/html"
 }
 
+// informational reports whether a status is one a server sends before its response (103 Early
+// Hints, which reverse_proxy passes on): the response's own status and headers still follow.
+func informational(status int) bool {
+	return status >= 100 && status < 200 && status != http.StatusSwitchingProtocols
+}
+
 func (w *rewriteWriter) WriteHeader(status int) {
 	if w.wroteHeader {
+		return
+	}
+	if informational(status) {
+		w.ResponseWriter.WriteHeader(status)
 		return
 	}
 	w.wroteHeader = true
