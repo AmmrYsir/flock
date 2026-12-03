@@ -12,7 +12,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -678,19 +677,15 @@ func (d *daemon) reload() error {
 		return debugPools[version]
 	}
 
-	// shareable are the served sites a share can serve: their document root and PHP version, or a
-	// Node.js app's dev server and the origin it's served at.
-	// public is set for a Rust or Go app, whose share is guarded as a PHP site's is (see web.Share).
-	type shareable struct{ root, version, node, domain, origin, public string }
+	// The served sites a share can serve.
 	shareables := map[string]shareable{}
 
 	sites := cfg.AllSites()
 	extras := cfg.DomainsBySite(sites)
-	// The Node.js sites' dev servers and ports; takenPorts are Flock's own and those given out.
-	devSpecs, devPorts, devTypes := map[string]supervisor.Spec{}, map[string]int{}, map[string]sitetype.DevServer{}
-	takenPorts := map[int]bool{}
+	// The sites' dev servers. The ports taken are Flock's own and those given out.
+	devs := devReload{specs: map[string]supervisor.Spec{}, ports: map[string]int{}, types: map[string]sitetype.DevServer{}, taken: map[int]bool{}, keep: keep}
 	for port := range cfg.UsedPorts("") {
-		takenPorts[port] = true
+		devs.taken[port] = true
 	}
 	for _, site := range sites {
 		domain := cfg.Domain(site)
@@ -728,29 +723,15 @@ func (d *daemon) reload() error {
 		status.Type = site.Kind()
 		if dev, ok := sitetype.Dev(site.Kind()); ok {
 			// Served by its dev server, which the first request starts (see wakeDev).
-			port := d.devPort(site.Name, takenPorts)
-			takenPorts[port] = true
 			origin := scheme + "://" + domain + portSuffix(scheme, cfg)
-			spec, command := d.devSpec(cfg, site, dev, port, nodeVersion.Version, origin)
-			run := sitetype.Run{Name: site.Name, Dir: site.Path, Port: port, Origin: origin}
-			devSpecs[site.Name], devPorts[site.Name], devTypes[site.Name] = spec, port, dev
-			status.Server, status.Worker, status.OctaneAvailable, status.ReverbAvailable, status.PHP = "", "", false, false, ""
-			status.DevServer = &api.SiteDevServer{State: api.DevSleeping, Port: port, Command: command, Log: spec.Name, Problem: d.devSiteProblem(dev, run, spec.Env)}
-			if d.dev.isAwake(site.Name) && !runningAsRoot() {
-				d.procs.Ensure(spec)
-				keep[spec.Name] = true
-			}
-			ws := web.Site{Name: site.Name, Domain: domain, Aliases: aliases, Proxy: "localhost:" + strconv.Itoa(port), Dev: site.Name}
+			ws, sh := d.devSite(cfg, site, dev, nodeVersion.Version, origin, &devs, &status)
+			ws.Domain, ws.Aliases = domain, aliases
 			if site.Secured {
 				if ws.CertFile, ws.KeyFile, err = ca.SiteCert(domain); err != nil {
 					return fmt.Errorf("certificate for %s: %w", domain, err)
 				}
 			}
-			status.URL = scheme + "://" + domain + portSuffix(scheme, cfg)
-			sh := shareable{node: ws.Proxy, domain: domain, origin: scheme + "://" + domain + portSuffix(scheme, cfg)}
-			if public := dev.Share().Public; public != "" {
-				sh.public = filepath.Join(site.Path, public)
-			}
+			sh.domain = domain
 			shareables[site.Name] = sh
 			webSites = append(webSites, ws)
 			domains = append(append(domains, domain), served...)
@@ -871,7 +852,7 @@ func (d *daemon) reload() error {
 		statuses = append(statuses, status)
 	}
 
-	d.dev.keep(devSpecs, devPorts, devTypes)
+	d.dev.keep(devs.specs, devs.ports, devs.types)
 
 	// Proxied names pass every request to their own server. A site's name wins over a proxy's: they
 	// can only clash through a parked directory or a config edited by hand.

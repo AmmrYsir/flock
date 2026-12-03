@@ -139,6 +139,47 @@ func (d *daemon) devSpec(cfg *config.Config, site config.Site, dev sitetype.DevS
 	}, command.Shown()
 }
 
+// shareable is a served site as a share can serve it: its document root and PHP version, or its
+// dev server (node, "localhost:<port>") with the domain and the origin it's served at. public is
+// set for an app whose share is guarded as a PHP site's is (see sitetype.SharePlan, web.Share).
+type shareable struct{ root, version, node, domain, origin, public string }
+
+// devReload is what a reload gathers of the sites' dev servers: each site's server, port and
+// type, the ports taken (Flock's own and those given out), and the processes to keep running.
+type devReload struct {
+	specs map[string]supervisor.Spec
+	ports map[string]int
+	types map[string]sitetype.DevServer
+	taken map[int]bool
+	keep  map[string]bool
+}
+
+// devSite is a site served by its dev server, as a reload sets it up: the site gets a port, its
+// server is kept running when it is awake, and status is filled in. It gives the site as the web
+// server proxies it and as a share serves it. origin is the URL the site is served at; node the
+// Node.js version it uses. reloadMu is held.
+func (d *daemon) devSite(cfg *config.Config, site config.Site, dev sitetype.DevServer, node, origin string, devs *devReload, status *api.SiteStatus) (web.Site, shareable) {
+	port := d.devPort(site.Name, devs.taken)
+	devs.taken[port] = true
+	spec, command := d.devSpec(cfg, site, dev, port, node, origin)
+	run := sitetype.Run{Name: site.Name, Dir: site.Path, Port: port, Origin: origin}
+	devs.specs[site.Name], devs.ports[site.Name], devs.types[site.Name] = spec, port, dev
+	// A PHP site's settings don't apply.
+	status.Server, status.Worker, status.OctaneAvailable, status.ReverbAvailable, status.PHP = "", "", false, false, ""
+	status.DevServer = &api.SiteDevServer{State: api.DevSleeping, Port: port, Command: command, Log: spec.Name, Problem: d.devSiteProblem(dev, run, spec.Env)}
+	status.URL = origin
+	if d.dev.isAwake(site.Name) && !runningAsRoot() {
+		d.procs.Ensure(spec)
+		devs.keep[spec.Name] = true
+	}
+	ws := web.Site{Name: site.Name, Proxy: "localhost:" + strconv.Itoa(port), Dev: site.Name}
+	sh := shareable{node: ws.Proxy, origin: origin}
+	if public := dev.Share().Public; public != "" {
+		sh.public = filepath.Join(site.Path, public)
+	}
+	return ws, sh
+}
+
 // keep records the reload's sites with a dev server, forgetting those that are gone.
 func (r *devRuns) keep(specs map[string]supervisor.Spec, ports map[string]int, types map[string]sitetype.DevServer) {
 	r.mu.Lock()
