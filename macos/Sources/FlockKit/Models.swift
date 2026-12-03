@@ -118,7 +118,7 @@ public struct Status: Decodable, Sendable, Equatable {
     }
 
     /// The key of a site's type, as the API names it: "php", "node", "rust", "go". The daemon says
-    /// which types there are (see `Status.siteTypes`); daemons from before types say nothing: PHP.
+    /// which types there are (see `Status.siteTypes`); a site without one is a PHP site.
     public struct SiteType: RawRepresentable, Decodable, Sendable, Hashable {
         public var rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
@@ -157,14 +157,6 @@ public struct Status: Decodable, Sendable, Equatable {
         }
 
         enum CodingKeys: String, CodingKey { case key, name, devServer }
-
-        /// The types of a daemon from before it listed them.
-        public static let before: [SiteTypeInfo] = [
-            SiteTypeInfo(key: .php, name: "PHP", devServer: false),
-            SiteTypeInfo(key: .node, name: "Node.js", devServer: true),
-            SiteTypeInfo(key: SiteType(rawValue: "rust"), name: "Rust", devServer: true),
-            SiteTypeInfo(key: SiteType(rawValue: "go"), name: "Go", devServer: true),
-        ]
     }
 
     /// A Node.js, Rust or Go site's dev server, which Flock starts on the site's first request.
@@ -326,7 +318,7 @@ public struct Status: Decodable, Sendable, Equatable {
             case name, domain, path, php, phpSource, phpPinned, phpFile, node, nodeSource, nodePinned, nodeFile, nodeShadowed
             case secured, parked, url, problem, notice, root, rootSource, rootPinned, rootFile, rootState, rootSuggestions
             case domains, debugging, server, worker, octaneAvailable, reverbAvailable, reverb, boost, share, parent, branch, worktree
-            case type, typeName, devServer, nodeServer
+            case type, typeName, devServer
             case frankenPHP = "frankenphp"
         }
 
@@ -370,11 +362,8 @@ public struct Status: Decodable, Sendable, Equatable {
             worktree = try c.decodeIfPresent(WorktreeSetup.self, forKey: .worktree)
             let type = try c.decodeIfPresent(SiteType.self, forKey: .type) ?? .php
             self.type = type
-            typeName = try c.decodeIfPresent(String.self, forKey: .typeName)
-                ?? SiteTypeInfo.before.first { $0.key == type }?.name ?? type.rawValue
-            // Older daemons named it node_server.
+            typeName = try c.decodeIfPresent(String.self, forKey: .typeName) ?? type.rawValue
             devServer = try c.decodeIfPresent(SiteDevServer.self, forKey: .devServer)
-                ?? c.decodeIfPresent(SiteDevServer.self, forKey: .nodeServer)
         }
     }
 
@@ -649,7 +638,7 @@ public struct Status: Decodable, Sendable, Equatable {
         eventCount = try c.decodeIfPresent(Int.self, forKey: .eventCount) ?? 0
         captureUnsupported = try c.decodeIfPresent([String].self, forKey: .captureUnsupported) ?? []
         sites = try c.decodeIfPresent([Site].self, forKey: .sites) ?? []
-        siteTypes = try c.decodeIfPresent([SiteTypeInfo].self, forKey: .siteTypes) ?? SiteTypeInfo.before
+        siteTypes = try c.decodeIfPresent([SiteTypeInfo].self, forKey: .siteTypes) ?? []
         proxies = try c.decodeIfPresent([Proxy].self, forKey: .proxies) ?? []
         processes = try c.decodeIfPresent([Process].self, forKey: .processes) ?? []
         warnings = try c.decodeIfPresent([String].self, forKey: .warnings) ?? []

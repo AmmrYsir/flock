@@ -609,7 +609,7 @@ struct SitesPane: View {
                         get: { site.type },
                         set: { type in Task { await store.perform { _ = try await $0.updateSite(site.name, SiteChange(type: type.rawValue)) } } }
                     )) {
-                        ForEach(model.status?.siteTypes ?? Status.SiteTypeInfo.before) { type in
+                        ForEach(model.status?.siteTypes ?? []) { type in
                             Text(verbatim: type.name).tag(type.key)
                         }
                     }

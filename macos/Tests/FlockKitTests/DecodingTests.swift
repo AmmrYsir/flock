@@ -263,9 +263,9 @@ private func decode<T: Decodable>(_ type: T.Type, _ json: String) throws -> T {
     let status = try decode(Status.self, """
     {"version":"dev","pid":1,"started_at":"2026-10-13T14:10:01Z",
      "sites":[{"name":"web","domain":"web.test","path":"/code/web","node":"22","type":"node",
-               "node_server":{"state":"running","port":22417,"command":"npm run dev -- --port 22417","log":"node-web"}},
+               "dev_server":{"state":"running","port":22417,"command":"npm run dev -- --port 22417","log":"node-web"}},
               {"name":"next","domain":"next.test","path":"/code/next","type":"node",
-               "node_server":{"state":"failed","port":22001,"command":"npm run dev -- --port 22001","problem":"node_modules is missing: run npm install in the project","log":"node-next"}},
+               "dev_server":{"state":"failed","port":22001,"command":"npm run dev -- --port 22001","problem":"node_modules is missing: run npm install in the project","log":"node-next"}},
               {"name":"shop","domain":"shop.test","path":"/code/shop","php":"8.4","type":"php"},
               {"name":"legacy","domain":"legacy.test","path":"/code/legacy","php":"8.1"}]}
     """)
@@ -297,15 +297,6 @@ private func decode<T: Decodable>(_ type: T.Type, _ json: String) throws -> T {
     let api = status.sites[0]
     #expect(api.type.rawValue == "python" && api.typeName == "Python" && api.hasDevServer)
     #expect(api.devServer?.state == .starting && api.devServer?.builds == true)
-
-    // A daemon from before it listed them: the four types there were, named by the app.
-    let old = try decode(Status.self, """
-    {"version":"dev","pid":1,"started_at":"2026-10-13T14:10:01Z",
-     "sites":[{"name":"app","domain":"app.test","path":"/code/app","type":"rust",
-               "node_server":{"state":"sleeping","port":22001,"command":"laravel dev","log":"rust-app"}}]}
-    """)
-    #expect(old.siteTypes.map(\.key.rawValue) == ["php", "node", "rust", "go"])
-    #expect(old.sites[0].typeName == "Rust" && old.sites[0].hasDevServer && old.sites[0].devServer?.builds == false)
 }
 
 @Test func decodesAProxysCommand() throws {

@@ -45,7 +45,7 @@ public sealed class Status
     public int EventCount { get; init; }
     public List<Site> Sites { get; init; } = [];
     /// <summary>The types a site can be, in the order they are offered.</summary>
-    public List<SiteTypeInfo> SiteTypes { get; init; } = SiteTypeInfo.Before;
+    public List<SiteTypeInfo> SiteTypes { get; init; } = [];
     /// <summary>Names served by a server of their own, e.g. a Node.js dev server (`flock proxy`); empty from older daemons.</summary>
     public List<Proxy> Proxies { get; init; } = [];
     public List<Process> Processes { get; init; } = [];
@@ -275,15 +275,6 @@ public sealed class Status
         public string Name { get; init; } = "";
         /// <summary>A site of the type is served by a dev server Flock runs.</summary>
         public bool DevServer { get; init; }
-
-        /// <summary>The types of a daemon from before it listed them.</summary>
-        public static List<SiteTypeInfo> Before =>
-        [
-            new() { Key = SiteType.Php, Name = "PHP" },
-            new() { Key = SiteType.Node, Name = "Node.js", DevServer = true },
-            new() { Key = "rust", Name = "Rust", DevServer = true },
-            new() { Key = "go", Name = "Go", DevServer = true },
-        ];
     }
 
     /// <summary>One of a site's extra domains: a subdomain ("tenant1") or an alias ("my-app-2.test").</summary>
@@ -353,20 +344,14 @@ public sealed class Status
         public SiteReverb? Reverb { get; init; }
         /// <summary>The key of the site's type: SiteType.Php (also when an older daemon leaves it out), or another of Status.SiteTypes.</summary>
         public string Type { get; init; } = SiteType.Php;
-        /// <summary>How the type is shown ("Node.js"); empty from a daemon before it said (see TypeLabel).</summary>
+        /// <summary>How the type is shown: "Node.js".</summary>
         public string TypeName { get; init; } = "";
         /// <summary>The dev server of a site whose type has one (a Node.js, Rust or Go app).</summary>
         public SiteDevServer? DevServer { get; init; }
-        /// <summary>What older daemons named DevServer.</summary>
-        [JsonPropertyName("node_server")]
-        public SiteDevServer? LegacyNodeServer { get => null; init => DevServer ??= value; }
 
         /// <summary>An app served by its dev server rather than by PHP.</summary>
         [JsonIgnore]
         public bool HasDevServer => DevServer is not null;
-        /// <summary>How the site's type is shown: "Rust".</summary>
-        [JsonIgnore]
-        public string TypeLabel => TypeName.Length > 0 ? TypeName : SiteTypeInfo.Before.FirstOrDefault(type => type.Key == Type)?.Name ?? Type;
         /// <summary>Whether the project uses Laravel Boost and has Flock's guideline: "" (no Boost) or one of BoostState.</summary>
         public string Boost { get; init; } = "";
         /// <summary>The site's tunnel (`flock share`), while there is one.</summary>

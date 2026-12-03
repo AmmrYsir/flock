@@ -528,7 +528,7 @@ impl Inner {
     fn site_group(self: &Rc<Self>, site: &SiteStatus, status: &Status) -> adw::PreferencesGroup {
         let group = group(tr!("sites.site"), if site.has_dev_server() { "" } else { tr!("sites.document_root_is_the_folder") });
         // The types the daemon lists, in its order.
-        let types = status.types();
+        let types = &status.site_types;
         let names: Vec<&str> = types.iter().map(|t| t.name.as_str()).collect();
         let kind = adw::ComboRow::builder()
             .title(tr!("sites.type"))

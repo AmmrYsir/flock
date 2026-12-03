@@ -658,19 +658,6 @@ pub struct SiteTypeInfo {
     pub dev_server: bool,
 }
 
-impl Status {
-    /// The types a site can be: the daemon's list, or the four there were before it sent one.
-    pub fn types(&self) -> Vec<SiteTypeInfo> {
-        if !self.site_types.is_empty() {
-            return self.site_types.clone();
-        }
-        [("php", "PHP", false), ("node", "Node.js", true), ("rust", "Rust", true), ("go", "Go", true)]
-            .into_iter()
-            .map(|(key, name, dev_server)| SiteTypeInfo { key: key.to_owned(), name: name.to_owned(), dev_server })
-            .collect()
-    }
-}
-
 /// GET /v1/status (api.Status).
 #[derive(Deserialize, Debug, Clone, PartialEq, Default)]
 #[serde(default)]
@@ -693,8 +680,7 @@ pub struct Status {
     pub xdebug: bool,
     pub xdebug_breakpoints: bool,
     pub sites: Vec<SiteStatus>,
-    /// The types a site can be, in the order they are offered; an older daemon sends none (see
-    /// Status::types).
+    /// The types a site can be, in the order they are offered.
     pub site_types: Vec<SiteTypeInfo>,
     /// Names served by a server of their own, e.g. a dev server on a port (`flock proxy`); an
     /// older daemon sends none.
@@ -1214,15 +1200,12 @@ pub struct SiteStatus {
     /// Reverb installed.
     pub reverb: Option<SiteReverb>,
     pub reverb_available: bool,
-    /// The key of the site's type (php, node, rust, go: see Status::types); older daemons send
-    /// none, which means php.
+    /// The key of the site's type (php, node, rust, go: see Status.site_types).
     #[serde(rename = "type")]
     pub kind: String,
-    /// How the type is shown ("Node.js"); empty from a daemon before it said.
+    /// How the type is shown: "Node.js".
     pub type_name: String,
-    /// The dev server of a site whose type has one (a Node.js, Rust or Go app). Older daemons
-    /// named it node_server.
-    #[serde(alias = "node_server")]
+    /// The dev server of a site whose type has one (a Node.js, Rust or Go app).
     pub dev_server: Option<SiteDevServer>,
     /// "", missing, current, outdated or custom.
     pub boost: String,
@@ -1754,27 +1737,18 @@ mod tests {
               "dev_server":{"state":"starting","port":22007,"command":"laravel dev","log":"python-api","builds":true}}]}"#;
         let status: Status = serde_json::from_str(json).unwrap();
         // A type the app has never heard of is shown as the daemon names it.
-        assert_eq!(status.types().iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), ["PHP", "Node.js", "Python"]);
+        assert_eq!(status.site_types.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), ["PHP", "Node.js", "Python"]);
         let api = &status.sites[0];
         assert!(api.has_dev_server() && api.type_name == "Python" && api.dev_server.as_ref().unwrap().builds);
-
-        // A daemon from before it listed them: the four types there were.
-        let old: Status = serde_json::from_str(
-            r#"{"sites":[{"name":"app","domain":"app.test","path":"/home/a/app","type":"rust",
-              "node_server":{"state":"sleeping","port":22001,"command":"laravel dev","log":"rust-app"}}]}"#,
-        )
-        .unwrap();
-        assert_eq!(old.types().iter().map(|t| t.key.as_str()).collect::<Vec<_>>(), ["php", "node", "rust", "go"]);
-        assert!(old.sites[0].has_dev_server() && !old.sites[0].dev_server.as_ref().unwrap().builds);
     }
 
     #[test]
     fn decodes_node_sites() {
         let json = r#"{"sites":[
             {"name":"web","domain":"web.test","path":"/home/a/web","php":"8.4","node":"22","type":"node",
-              "node_server":{"state":"running","port":22080,"command":"npm run dev -- --port 22080","log":"node-web"}},
+              "dev_server":{"state":"running","port":22080,"command":"npm run dev -- --port 22080","log":"node-web"}},
             {"name":"docs","domain":"docs.test","path":"/home/a/docs","node":"22","type":"node",
-              "node_server":{"state":"failed","port":22081,"command":"npm run dev -- --port 22081",
+              "dev_server":{"state":"failed","port":22081,"command":"npm run dev -- --port 22081",
                 "problem":"node_modules is missing: run npm install in the project","log":"node-docs"}},
             {"name":"acme","domain":"acme.test","path":"/home/a/acme","php":"8.4"}]}"#;
         let status: Status = serde_json::from_str(json).unwrap();

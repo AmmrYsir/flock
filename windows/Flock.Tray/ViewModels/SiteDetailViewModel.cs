@@ -69,7 +69,7 @@ internal sealed partial class SiteDetailViewModel : DetailViewModel
     public bool HasMenu => HasPins || HasUnpins;
 
     // The types a site can be, in the order of the type picker's items: the daemon's list.
-    private List<Status.SiteTypeInfo> types = Status.SiteTypeInfo.Before;
+    private List<Status.SiteTypeInfo> types = [];
     public IReadOnlyList<string> TypeNames { get; private set; } = [];
 
     // Site: its type, HTTPS, the domains besides its own and the document root.
@@ -200,7 +200,7 @@ internal sealed partial class SiteDetailViewModel : DetailViewModel
         Row = row;
         status = current;
         IsShown = true;
-        types = current?.SiteTypes is { Count: > 0 } listed ? listed : Status.SiteTypeInfo.Before;
+        types = current?.SiteTypes ?? [];
         TypeNames = Same(TypeNames, types.Select(type => type.Name).ToList());
         typeIndex = Math.Max(0, types.FindIndex(type => type.Key == value.Type));
         typeShown = typeIndex;

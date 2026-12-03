@@ -276,16 +276,7 @@ public class DecodingTests
         Assert.Equal(["PHP", "Node.js", "Python"], status.SiteTypes.Select(type => type.Name));
         Assert.True(status.SiteTypes[2].DevServer);
         var api = status.Sites[0];
-        Assert.Equal(("python", "Python", true, true), (api.Type, api.TypeLabel, api.HasDevServer, api.DevServer!.Builds));
-
-        // A daemon from before it listed them: the four types there were, named by the app.
-        var old = FlockJson.Decode<Status>("""
-            {"version":"dev","pid":1,"started_at":"2026-10-13T14:10:01Z",
-             "sites":[{"name":"app","domain":"app.test","path":"C:\\code\\app","type":"rust",
-                       "node_server":{"state":"sleeping","port":22001,"command":"laravel dev","log":"rust-app"}}]}
-            """);
-        Assert.Equal(["php", "node", "rust", "go"], old.SiteTypes.Select(type => type.Key));
-        Assert.Equal(("Rust", true, false), (old.Sites[0].TypeLabel, old.Sites[0].HasDevServer, old.Sites[0].DevServer!.Builds));
+        Assert.Equal(("python", "Python", true, true), (api.Type, api.TypeName, api.HasDevServer, api.DevServer!.Builds));
     }
 
     [Fact]
@@ -294,9 +285,9 @@ public class DecodingTests
         var status = FlockJson.Decode<Status>("""
             {"version":"dev","pid":1,"started_at":"2026-10-13T14:10:01Z",
              "sites":[{"name":"web","domain":"web.test","path":"C:\\code\\web","php":"","secured":true,"parked":true,"type":"node",
-                       "node":"22","node_server":{"state":"running","port":22417,"command":"npm run dev -- --port 22417","log":"node-web"}},
+                       "node":"22","dev_server":{"state":"running","port":22417,"command":"npm run dev -- --port 22417","log":"node-web"}},
                       {"name":"docs","domain":"docs.test","path":"C:\\code\\docs","php":"","secured":false,"parked":true,"type":"node",
-                       "node_server":{"state":"failed","port":22418,"command":"npm run dev -- --port 22418","problem":"node_modules is missing: run npm install in the project","log":"node-docs"}},
+                       "dev_server":{"state":"failed","port":22418,"command":"npm run dev -- --port 22418","problem":"node_modules is missing: run npm install in the project","log":"node-docs"}},
                       {"name":"shop","domain":"shop.test","path":"C:\\code\\shop","php":"8.4","secured":false,"parked":true}],
              "proxies":[{"name":"s3","domain":"s3.test","upstream":"http://127.0.0.1:9000","secured":false,"running":false,
                          "command":{"command":"docker compose up -d","dir":"C:\\code\\s3","stop_command":"docker compose stop","state":"starting","log":"proxy-s3"}},

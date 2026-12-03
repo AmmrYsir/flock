@@ -374,7 +374,7 @@ public sealed class PanelSiteRow(PanelSiteValue value) : ObservableObject
     {
         Status.SiteType.Php => $"PHP {Php}",
         Status.SiteType.Node => $"Node.js {current.Node}",
-        _ => current.TypeLabel,
+        _ => current.TypeName,
     };
     public string WorkerLabel => Worker == Status.SiteServer.Octane ? "Octane" : "FrankenPHP";
     public string ShareTooltip => Localization.Format(Strings.Menu_SharedAt, ShareUrl);
