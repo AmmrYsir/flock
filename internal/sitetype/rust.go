@@ -5,10 +5,12 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"flock/internal/rust"
 )
 
 // rustType is a Laravel for Rust app.
-type rustType struct{}
+type rustType struct{ laravelApp }
 
 func (rustType) Key() string  { return Rust }
 func (rustType) Name() string { return "Rust" }
@@ -47,4 +49,34 @@ func (rustType) Detect(dir string) bool {
 		}
 	}
 	return false
+}
+
+func (rustType) App() string { return "Laravel for Rust app" }
+
+// Requires is Rust, the user's own (rustup) or Flock's, and the Laravel CLI.
+func (rustType) Requires() []Requirement {
+	return []Requirement{{Name: "Rust", Package: rust.Toolchain, Has: func(root, path string) bool {
+		return rust.BinDir(root) != "" || rust.UserTool(path, filepath.Join(root, "bin"), "cargo") != ""
+	}}, laravelCLI}
+}
+
+func (t rustType) Command(run Run) Command { return t.command(rustShell(), run) }
+
+// Problem is a missing C compiler: Rust links with the system's.
+func (rustType) Problem(Run) string {
+	if !rust.HasCompiler() {
+		return "Rust builds with the system's C compiler, which isn't installed: " + rust.CompilerHint()
+	}
+	return ""
+}
+
+// BuildProgress is what cargo is doing (see rustBuild). A run's first build is measured against
+// the crates the project has.
+func (rustType) BuildProgress(log []byte, dir string) Progress {
+	phase, detail, count, output, first := rustBuild(log)
+	p := Progress{Phase: phase, Detail: detail, Count: count, Output: output}
+	if first {
+		p.Total = lockedCrates(dir)
+	}
+	return p
 }

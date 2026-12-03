@@ -9,6 +9,8 @@ import (
 	"github.com/caddyserver/caddy/v2/caddyconfig/caddyfile"
 	"github.com/caddyserver/caddy/v2/caddyconfig/httpcaddyfile"
 	"github.com/caddyserver/caddy/v2/modules/caddyhttp"
+
+	"flock/internal/sitetype"
 )
 
 // WakeFunc is told of every request to a Node.js, Rust or Go site (see Site.Node) before it passes to
@@ -37,9 +39,9 @@ type Waking struct {
 
 // What a starting dev server waits for (see Waking.Phase).
 const (
-	PhaseInstalling  = "installing"
-	PhaseCompiling   = "compiling"
-	PhaseBuildFailed = "build-failed"
+	PhaseInstalling  = sitetype.PhaseInstalling
+	PhaseCompiling   = sitetype.PhaseCompiling
+	PhaseBuildFailed = sitetype.PhaseBuildFailed
 )
 
 // currentWake is Config.Wake of the config Caddy runs.

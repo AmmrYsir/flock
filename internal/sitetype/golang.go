@@ -4,10 +4,12 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"flock/internal/golang"
 )
 
 // goType is a Laravel for Go app.
-type goType struct{}
+type goType struct{ laravelApp }
 
 func (goType) Key() string  { return Go }
 func (goType) Name() string { return "Go" }
@@ -47,4 +49,24 @@ func (goType) Detect(dir string) bool {
 		}
 	}
 	return false
+}
+
+func (goType) App() string { return "Laravel for Go app" }
+
+// Requires is Go, the user's own or Flock's, and the Laravel CLI.
+func (goType) Requires() []Requirement {
+	return []Requirement{{Name: "Go", Package: golang.Toolchain, Has: func(root, path string) bool {
+		return golang.BinDir(root) != "" || golang.UserTool(path, filepath.Join(root, "bin"), "go") != ""
+	}}, laravelCLI}
+}
+
+func (t goType) Command(run Run) Command { return t.command(goShell(), run) }
+
+// Problem is nothing: Go builds by itself.
+func (goType) Problem(Run) string { return "" }
+
+// BuildProgress is what go is doing (see goBuild).
+func (goType) BuildProgress(log []byte, _ string) Progress {
+	phase, detail, count, total, output := goBuild(log)
+	return Progress{Phase: phase, Detail: detail, Count: count, Total: total, Output: output}
 }

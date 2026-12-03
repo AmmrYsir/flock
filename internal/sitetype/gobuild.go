@@ -1,15 +1,13 @@
-package daemon
+package sitetype
 
 import (
 	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
-
-	"flock/internal/web"
 )
 
-// The lines goShell prints into the dev server's log besides rustBuildMarker and rustStartMarker:
+// The lines goShell prints into the dev server's log besides BuildMarker and StartMarker:
 // where a run begins, counting the packages the app is made of, and that its build failed.
 const (
 	goCountMarker  = "Flock: counting the packages"
@@ -26,12 +24,12 @@ func goShell() string {
 	if runtime.GOOS == "windows" {
 		// Windows' own find, not another one on PATH (Git's).
 		return "echo " + goCountMarker + `& go list -deps . | "%SystemRoot%\System32\find.exe" /c /v ""` +
-			"& echo " + rustBuildMarker + "& go build -v -o NUL . || echo " + goFailedMarker +
-			"& echo " + rustStartMarker + "& " + laravelDev
+			"& echo " + BuildMarker + "& go build -v -o NUL . || echo " + goFailedMarker +
+			"& echo " + StartMarker + "& " + laravelDev
 	}
 	return "echo '" + goCountMarker + "'; go list -deps . | wc -l" +
-		"; echo '" + rustBuildMarker + "'; go build -v -o /dev/null . || echo '" + goFailedMarker + "'" +
-		"; echo '" + rustStartMarker + "'; " + laravelDev
+		"; echo '" + BuildMarker + "'; go build -v -o /dev/null . || echo '" + goFailedMarker + "'" +
+		"; echo '" + StartMarker + "'; " + laravelDev
 }
 
 var (
@@ -51,7 +49,7 @@ func goError(line string) bool {
 }
 
 // goBuild reads what a Go site's build is doing from the end of its dev server's log (see
-// goShell): the phase (web.PhaseCompiling, web.PhaseBuildFailed, or "" when the build is done and
+// goShell): the phase (PhaseCompiling, PhaseBuildFailed, or "" when the build is done and
 // the server is coming up), the package being compiled, how many were compiled, how many the app
 // is made of (0 when that isn't known; with a warm build cache few of them are compiled), and the
 // output's last lines.
@@ -66,9 +64,9 @@ func goBuild(log []byte) (phase, detail string, count, total int, output string)
 		switch strings.TrimSpace(line) {
 		case goCountMarker:
 			counting, begin, start = i, -1, -1
-		case rustBuildMarker:
+		case BuildMarker:
 			begin, start = i, -1
-		case rustStartMarker:
+		case StartMarker:
 			start = i
 		}
 	}
@@ -87,7 +85,7 @@ func goBuild(log []byte) (phase, detail string, count, total int, output string)
 			}
 		}
 		if begin < 0 {
-			return web.PhaseCompiling, detail, 0, 0, lastLines(lines[counting+1:], 12)
+			return PhaseCompiling, detail, 0, 0, lastLines(lines[counting+1:], 12)
 		}
 	}
 
@@ -113,7 +111,7 @@ func goBuild(log []byte) (phase, detail string, count, total int, output string)
 			}
 		}
 		if start < 0 {
-			return web.PhaseCompiling, detail, count, total, lastLines(lines[begin+1:], 12)
+			return PhaseCompiling, detail, count, total, lastLines(lines[begin+1:], 12)
 		}
 	}
 
@@ -145,7 +143,7 @@ func goBuild(log []byte) (phase, detail string, count, total int, output string)
 		said = append(said, line)
 	}
 	if failed {
-		return web.PhaseBuildFailed, "", 0, 0, lastLines(said, 60)
+		return PhaseBuildFailed, "", 0, 0, lastLines(said, 60)
 	}
 	return "", "", 0, 0, ""
 }

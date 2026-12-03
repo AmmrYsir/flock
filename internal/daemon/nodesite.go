@@ -2,13 +2,9 @@ package daemon
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"hash/fnv"
-	"os"
 	"path/filepath"
-	"regexp"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -17,6 +13,7 @@ import (
 	"flock/internal/api"
 	"flock/internal/config"
 	"flock/internal/ports"
+	"flock/internal/sitetype"
 	"flock/internal/supervisor"
 	"flock/internal/web"
 )
@@ -32,26 +29,6 @@ const (
 	firstNodePort = 22000
 	nodePorts     = 1000
 )
-
-// nodeCommand runs the project's dev script; npm passes what follows -- to it.
-const nodeCommand = "npm run dev -- --port "
-
-// laravelDev runs a Laravel for Rust or for Go app's development processes: its web server (rebuilt
-// and restarted when the code changes), a queue worker and Vite. The web server takes its address
-// from SERVER_HOST and SERVER_PORT.
-const laravelDev = "laravel dev"
-
-// rustShell is what Flock runs for a Rust app's laravelDev: the app is built first, by a cargo of its own
-// whose output says how far the build is (laravel dev's two builds, the server's and the quiet
-// queue worker's, wait for each other, so either may be the one that compiles, unseen). The lines
-// Flock prints mark where a run and its laravel dev begin in the log (see rustBuild). A failed
-// build goes on to laravel dev all the same: it rebuilds when the code changes.
-func rustShell() string {
-	if runtime.GOOS == "windows" {
-		return "echo " + rustBuildMarker + "& cargo build& echo " + rustStartMarker + "& " + laravelDev
-	}
-	return "echo '" + rustBuildMarker + "'; cargo build; echo '" + rustStartMarker + "'; " + laravelDev
-}
 
 // A dev server goes back to sleep once nothing has used it for nodeIdle: no request and no open
 // connection (a tab with the app open keeps its hot-reload WebSocket), and no share. It's checked
@@ -75,6 +52,8 @@ type nodeRuns struct {
 	// (see rustWaking).
 	started map[string]time.Time
 	builds  map[string]rustBuildSeen
+	// types is each site's type, as of the last reload.
+	types map[string]sitetype.DevServer
 }
 
 // wake marks a site's server as to run, and as used now. It reports whether it was asleep.
@@ -91,16 +70,7 @@ func (r *nodeRuns) wake(site string) bool {
 	return asleep
 }
 
-// devProcess is the name of a site's dev server and of its log: node-<site>, rust-<site> or
-// go-<site> (see devKind).
-func devProcess(site config.Site) string {
-	if site.LaravelDev() {
-		return site.Kind() + "-" + site.Name
-	}
-	return "node-" + site.Name
-}
-
-// process is the name of the dev server of a site of the last reload (see devProcess).
+// process is the name of the dev server of a site of the last reload (see sitetype.Process).
 func (r *nodeRuns) process(site string) string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -138,74 +108,36 @@ func (d *daemon) nodePort(site string, taken map[int]bool) int {
 	return start
 }
 
-// nodeSpec is a Node.js site's dev server, on the Node.js version the site uses (node). Its whole
-// tree is stopped with it: npm's child holds the port. The shims on PATH pick that version for npm.
-//
-// A Rust or Go site's is `laravel dev` instead, told its address through the environment, which wins
-// over the project's .env: origin (the URL the site is served at) is its APP_URL, so the app's
-// URLs and Vite's allowed origins are the site's.
-func (d *daemon) nodeSpec(cfg *config.Config, site config.Site, port int, node, origin string) supervisor.Spec {
+// nodeSpec is a site's dev server, as its type says to run it (dev), and the command it is shown
+// with. A Node.js site's runs on the Node.js version the site uses (node): the shims on PATH pick
+// it. Its whole tree is stopped with it: npm's child holds the port. origin is the URL the site is
+// served at.
+func (d *daemon) nodeSpec(cfg *config.Config, site config.Site, dev sitetype.DevServer, port int, node, origin string) (supervisor.Spec, string) {
 	d.mu.Lock()
 	restart := d.restarts[site.Name]
 	d.mu.Unlock()
-	if site.LaravelDev() {
-		shell := rustShell()
-		if site.Kind() == config.TypeGo {
-			shell = goShell()
-		}
-		env := d.commandEnv([]string{cfg.Domain(site)}, "")
-		env = append(env, "SERVER_HOST=127.0.0.1", "SERVER_PORT="+strconv.Itoa(port), "APP_URL="+origin, "FLOCK_NODE="+node)
-		if restart > 0 {
-			env = append(env, "FLOCK_RESTART="+strconv.Itoa(restart))
-		}
-		return supervisor.Spec{
-			Name: devProcess(site), Shell: shell, Dir: site.Path, Tree: true, Env: env,
-			LogFile: filepath.Join(d.root, "log", devProcess(site)+".log"),
-		}
+	command := dev.Command(sitetype.Run{Name: site.Name, Dir: site.Path, Port: port, Origin: origin})
+	upstream := ""
+	if command.PortEnv {
+		upstream = "http://localhost:" + strconv.Itoa(port)
 	}
 	// Only the site's own domain (and its subdomains) for Vite's allowed hosts: Vite before 8 takes
 	// the variable as one name, so a list would match none. An alias needs server.allowedHosts.
-	env := d.commandEnv([]string{cfg.Domain(site)}, "http://localhost:"+strconv.Itoa(port))
+	env := append(d.commandEnv([]string{cfg.Domain(site)}, upstream), command.Env...)
 	// The version the shims pick, so a new one makes a new spec and restarts the server.
 	env = append(env, "FLOCK_NODE="+node)
 	if restart > 0 {
 		env = append(env, "FLOCK_RESTART="+strconv.Itoa(restart)) // a new spec, so Ensure restarts it
 	}
-	command := nodeCommand + strconv.Itoa(port)
-	// next dev listens on every interface unless told otherwise: past the web server's local-only
-	// guard and a share's protections, to the whole network.
-	if nextDev.MatchString(devScript(site.Path)) {
-		command += " --hostname 127.0.0.1"
-	}
+	process := sitetype.Process(dev, site.Name)
 	return supervisor.Spec{
-		Name: devProcess(site), Shell: command, Dir: site.Path, Tree: true, Env: env,
-		LogFile: filepath.Join(d.root, "log", devProcess(site)+".log"),
-	}
+		Name: process, Shell: command.Shell, Dir: site.Path, Tree: true, Env: env,
+		LogFile: filepath.Join(d.root, "log", process+".log"),
+	}, command.Shown()
 }
-
-// nextDev matches a dev script that runs Next.js's dev server.
-var nextDev = regexp.MustCompile(`(^|[\s;&|(])next\s+dev\b`)
-
-// devScript is the project's dev script, "" when it has none.
-func devScript(dir string) string {
-	data, err := os.ReadFile(filepath.Join(dir, "package.json"))
-	if err != nil {
-		return ""
-	}
-	var pkg struct {
-		Scripts map[string]string `json:"scripts"`
-	}
-	if json.Unmarshal(data, &pkg) != nil {
-		return ""
-	}
-	return pkg.Scripts["dev"]
-}
-
-// hasDevScript reports whether the project's package.json has a dev script.
-func hasDevScript(dir string) bool { return devScript(dir) != "" }
 
 // keepNodeSites records the reload's Node.js sites, forgetting those that are gone.
-func (r *nodeRuns) keep(specs map[string]supervisor.Spec, ports map[string]int) {
+func (r *nodeRuns) keep(specs map[string]supervisor.Spec, ports map[string]int, types map[string]sitetype.DevServer) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for name := range r.awake {
@@ -213,7 +145,7 @@ func (r *nodeRuns) keep(specs map[string]supervisor.Spec, ports map[string]int) 
 			delete(r.awake, name)
 		}
 	}
-	r.specs, r.ports = specs, ports
+	r.specs, r.ports, r.types = specs, ports, types
 }
 
 // isAwake reports whether a site's dev server is to run.
@@ -232,14 +164,15 @@ func (d *daemon) wakeNode(site string) (web.Waking, func()) {
 	r := &d.node
 	r.mu.Lock()
 	spec, known := r.specs[site]
-	if !known {
+	dev := r.types[site]
+	if !known || dev == nil {
 		r.mu.Unlock()
 		return web.Waking{}, nil
 	}
-	kind := devKind(spec.Name)
-	compiled := kind != config.TypeNode
-	// While Flock installs Rust or Go and the Laravel CLI, there is nothing to start the app with yet.
-	if seconds, installing := d.toolsInstalling(kind); compiled && installing {
+	kind := dev.Key()
+	// While Flock installs what the type requires (Rust or Go and the Laravel CLI), there is nothing
+	// to start the app with yet.
+	if seconds, installing := d.toolsInstalling(kind); installing {
 		r.mu.Unlock()
 		return web.Waking{State: api.NodeStarting, Kind: kind, Phase: web.PhaseInstalling, Elapsed: seconds}, nil
 	}
@@ -262,8 +195,8 @@ func (d *daemon) wakeNode(site string) (web.Waking, func()) {
 	}
 	state, problem := d.nodeState(site, false)
 	waking := web.Waking{State: state, Problem: problem, Kind: kind}
-	if compiled && state == api.NodeStarting {
-		d.rustWaking(site, spec, &waking)
+	if builder, ok := dev.(sitetype.Builder); ok && state == api.NodeStarting {
+		d.rustWaking(site, spec, builder, &waking)
 	}
 	return waking, done
 }
@@ -405,9 +338,9 @@ func (d *daemon) liveNodeSites(sites []api.SiteStatus) {
 		}
 		n := *s.NodeServer
 		n.State, n.Problem = d.nodeState(s.Name, answers("http://localhost:"+strconv.Itoa(n.Port)))
-		if n.State == api.NodeFailed {
-			if _, err := os.Stat(filepath.Join(s.Path, "node_modules")); err != nil {
-				n.Problem = "node_modules is missing: run npm install in the project"
+		if dev, ok := sitetype.Dev(s.Type); ok && n.State == api.NodeFailed {
+			if hint := dev.ExitHint(s.Path); hint != "" {
+				n.Problem = hint
 			}
 		}
 		if n.Problem == "" {
@@ -415,16 +348,4 @@ func (d *daemon) liveNodeSites(sites []api.SiteStatus) {
 		}
 		sites[i].NodeServer = &n
 	}
-}
-
-// nodeSiteProblem is what keeps a Node.js site from starting, found on reload (a Rust or Go site's
-// is found by devSiteProblem).
-func nodeSiteProblem(site config.Site) string {
-	if runningAsRoot() {
-		return "Flock runs as root here, and doesn't run a project's dev server with root's rights"
-	}
-	if !hasDevScript(site.Path) {
-		return fmt.Sprintf("%s has no dev script in package.json for Flock to run", site.Name)
-	}
-	return ""
 }

@@ -38,6 +38,7 @@ import (
 	"flock/internal/project"
 	"flock/internal/reverb"
 	"flock/internal/share"
+	"flock/internal/sitetype"
 	"flock/internal/supervisor"
 	"flock/internal/web"
 	"flock/internal/worktree"
@@ -82,7 +83,7 @@ type daemon struct {
 	binaries *binaries.Catalog
 	// rust is the install of Rust and the Laravel CLI for the first Laravel for Rust site, golang
 	// the one of Go and the Laravel CLI for the first Laravel for Go site.
-	rust, golang toolInstall
+	installs toolInstalls
 	// laravel keeps the Laravel CLI installed and current.
 	laravel laravelCLI
 	// frankenphp installs FrankenPHP builds; restarts counts RestartSite calls per site (see
@@ -686,7 +687,7 @@ func (d *daemon) reload() error {
 	sites := cfg.AllSites()
 	extras := cfg.DomainsBySite(sites)
 	// The Node.js sites' dev servers and ports; takenPorts are Flock's own and those given out.
-	nodeSpecs, nodePorts := map[string]supervisor.Spec{}, map[string]int{}
+	nodeSpecs, nodePorts, nodeTypes := map[string]supervisor.Spec{}, map[string]int{}, map[string]sitetype.DevServer{}
 	takenPorts := map[int]bool{}
 	for port := range cfg.UsedPorts("") {
 		takenPorts[port] = true
@@ -725,14 +726,16 @@ func (d *daemon) reload() error {
 		}
 
 		status.Type = site.Kind()
-		if site.DevServer() {
+		if dev, ok := sitetype.Dev(site.Kind()); ok {
 			// Served by its dev server, which the first request starts (see wakeNode).
 			port := d.nodePort(site.Name, takenPorts)
 			takenPorts[port] = true
-			spec := d.nodeSpec(cfg, site, port, nodeVersion.Version, scheme+"://"+domain+portSuffix(scheme, cfg))
-			nodeSpecs[site.Name], nodePorts[site.Name] = spec, port
+			origin := scheme + "://" + domain + portSuffix(scheme, cfg)
+			spec, command := d.nodeSpec(cfg, site, dev, port, nodeVersion.Version, origin)
+			run := sitetype.Run{Name: site.Name, Dir: site.Path, Port: port, Origin: origin}
+			nodeSpecs[site.Name], nodePorts[site.Name], nodeTypes[site.Name] = spec, port, dev
 			status.Server, status.Worker, status.OctaneAvailable, status.ReverbAvailable, status.PHP = "", "", false, false, ""
-			status.NodeServer = &api.SiteNodeServer{State: api.NodeSleeping, Port: port, Command: devCommand(site, spec), Log: spec.Name, Problem: d.devSiteProblem(site, spec.Env)}
+			status.NodeServer = &api.SiteNodeServer{State: api.NodeSleeping, Port: port, Command: command, Log: spec.Name, Problem: d.devSiteProblem(dev, run, spec.Env)}
 			if d.node.isAwake(site.Name) && !runningAsRoot() {
 				d.procs.Ensure(spec)
 				keep[spec.Name] = true
@@ -868,7 +871,7 @@ func (d *daemon) reload() error {
 		statuses = append(statuses, status)
 	}
 
-	d.node.keep(nodeSpecs, nodePorts)
+	d.node.keep(nodeSpecs, nodePorts, nodeTypes)
 
 	// Proxied names pass every request to their own server. A site's name wins over a proxy's: they
 	// can only clash through a parked directory or a config edited by hand.

@@ -19,7 +19,10 @@ var Types = sitetype.List()
 
 // DevServer reports whether the site is served by a dev server Flock runs (a Node.js, Rust or Go
 // app), rather than by PHP.
-func (s Site) DevServer() bool { return s.Kind() == TypeNode || s.LaravelDev() }
+func (s Site) DevServer() bool {
+	_, ok := sitetype.Dev(s.Kind())
+	return ok
+}
 
 // LaravelDev reports whether the site is a compiled Laravel app (Laravel for Rust or for Go),
 // whose dev server is `laravel dev`: its own web server, a queue worker and Vite.

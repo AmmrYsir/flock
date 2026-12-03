@@ -19,6 +19,7 @@ import (
 
 	"flock/internal/api"
 	"flock/internal/config"
+	"flock/internal/sitetype"
 )
 
 // fakeNpm puts an npm into Flock's bin folder (first on the dev server's PATH) that logs its
@@ -191,7 +192,7 @@ func TestARustSiteRunsLaravelDevOnItsFirstRequest(t *testing.T) {
 	}
 	// It is built first, then told its address and the URL it is served at.
 	log := readLog(t, root, "rust-app")
-	begin, built, start := strings.Index(log, rustBuildMarker), strings.Index(log, "Compiling app v0.1.0"), strings.Index(log, rustStartMarker)
+	begin, built, start := strings.Index(log, sitetype.BuildMarker), strings.Index(log, "Compiling app v0.1.0"), strings.Index(log, sitetype.StartMarker)
 	if !strings.Contains(log, "laravel dev for http://app.test") || begin < 0 || built < begin || start < built {
 		t.Fatalf("log:\n%s", log)
 	}
@@ -244,12 +245,12 @@ func TestAGoSiteRunsLaravelDevOnItsFirstRequest(t *testing.T) {
 	}
 	// Its packages are counted and it is built, then told its address and the URL it is served at.
 	log := readLog(t, root, "go-app")
-	counting, begin, start := strings.Index(log, goCountMarker), strings.Index(log, rustBuildMarker), strings.Index(log, rustStartMarker)
-	if !strings.Contains(log, "laravel dev for http://app.test") || counting < 0 || begin < counting || start < begin || strings.Contains(log, goFailedMarker) {
+	counting, begin, start := strings.Index(log, "Flock: counting the packages"), strings.Index(log, sitetype.BuildMarker), strings.Index(log, sitetype.StartMarker)
+	if !strings.Contains(log, "laravel dev for http://app.test") || counting < 0 || begin < counting || start < begin || strings.Contains(log, "Flock: the build failed") {
 		t.Fatalf("log:\n%s", log)
 	}
-	if _, _, count, total, _ := goBuild([]byte(log[:start])); count != 1 || total != 3 {
-		t.Fatalf("the build compiled %d of %d packages\nlog:\n%s", count, total, log)
+	if p := sitetype.Of(config.TypeGo).(sitetype.Builder).BuildProgress([]byte(log[:start]), ""); p.Count != 1 || p.Total != 3 {
+		t.Fatalf("the build compiled %d of %d packages\nlog:\n%s", p.Count, p.Total, log)
 	}
 	if s := siteStatus(t, client, "app"); s.NodeServer.State != api.NodeRunning {
 		t.Fatalf("after it answered: %+v", s.NodeServer)
@@ -490,25 +491,17 @@ func TestANodeSitesWorktreeRunsADevServerOfItsOwn(t *testing.T) {
 }
 
 func TestNextJSListensOnLoopbackAndANewNodeVersionRestarts(t *testing.T) {
-	for script, next := range map[string]bool{
-		"next dev": true, "next dev --turbopack": true, "prisma generate && next dev": true,
-		"vite": false, "nuxt dev": false, "nextra dev": false, "astro dev": false,
-	} {
-		if nextDev.MatchString(script) != next {
-			t.Errorf("%q: next dev %v", script, !next)
-		}
-	}
-
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, "package.json"), `{"scripts": {"dev": "next dev --turbopack"}}`)
 	d := &daemon{root: t.TempDir(), restarts: map[string]int{}}
 	cfg := config.Default()
 	site := config.Site{Name: "web", Path: dir, Type: config.TypeNode}
-	spec := d.nodeSpec(cfg, site, 22001, "22", "http://web.test")
+	dev, _ := sitetype.Dev(site.Kind())
+	spec, _ := d.nodeSpec(cfg, site, dev, 22001, "22", "http://web.test")
 	if !strings.HasSuffix(spec.Shell, "--port 22001 --hostname 127.0.0.1") {
 		t.Errorf("next dev isn't bound to loopback: %q", spec.Shell)
 	}
-	if other := d.nodeSpec(cfg, site, 22001, "24", "http://web.test"); reflect.DeepEqual(spec.Env, other.Env) {
+	if other, _ := d.nodeSpec(cfg, site, dev, 22001, "24", "http://web.test"); reflect.DeepEqual(spec.Env, other.Env) {
 		t.Error("another Node.js version gives the same spec, so the server wouldn't restart")
 	}
 	// Only the site's own domain: Vite before 8 takes the variable as one name.
