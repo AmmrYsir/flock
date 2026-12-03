@@ -720,7 +720,7 @@ func (d *daemon) reload() error {
 			status.Domains = append(status.Domains, sd)
 		}
 
-		status.Type = site.Kind()
+		status.Type, status.TypeName = site.Kind(), config.TypeName(site.Kind())
 		if dev, ok := sitetype.Dev(site.Kind()); ok {
 			// Served by its dev server, which the first request starts (see wakeDev).
 			origin := scheme + "://" + domain + portSuffix(scheme, cfg)
@@ -1190,6 +1190,7 @@ func (d *daemon) Status() api.Status {
 		Proxies:   proxies,
 		Processes: d.procs.Status(),
 		Warnings:  d.warnings,
+		SiteTypes: siteTypes(),
 	}
 	d.liveDevSites(st.Sites)
 	d.liveReverb(st.Sites)

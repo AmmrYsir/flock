@@ -274,9 +274,6 @@ Quit the app anyway? Flock keeps running.</value>
     <data name="Common_Frankenphp" xml:space="preserve">
         <value>FrankenPHP</value>
     </data>
-    <data name="Common_Go" xml:space="preserve">
-        <value>Go</value>
-    </data>
     <data name="Common_Hide" xml:space="preserve">
         <value>Hide</value>
     </data>
@@ -350,9 +347,6 @@ Quit the app anyway? Flock keeps running.</value>
     </data>
     <data name="Common_Retry" xml:space="preserve">
         <value>Retry</value>
-    </data>
-    <data name="Common_Rust" xml:space="preserve">
-        <value>Rust</value>
     </data>
     <data name="Common_Save" xml:space="preserve">
         <value>Save</value>

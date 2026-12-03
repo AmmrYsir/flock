@@ -606,8 +606,7 @@ extension Status.Site {
         switch type {
         case .php: String(localized: "common.php_version \(php)")
         case .node: String(localized: "common.nodejs_version \(node ?? "")")
-        case .rust: String(localized: "common.rust")
-        case .go: String(localized: "common.go")
+        default: typeName
         }
     }
 }

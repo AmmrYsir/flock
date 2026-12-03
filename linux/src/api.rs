@@ -646,6 +646,31 @@ pub struct SettingsChange {
     pub default_node: Option<String>,
 }
 
+/// A type a site can be, as the daemon lists them (api.SiteType).
+#[derive(Deserialize, Debug, Clone, PartialEq, Default)]
+#[serde(default)]
+pub struct SiteTypeInfo {
+    /// What SiteStatus.kind and SiteChange.kind hold: "go".
+    pub key: String,
+    /// How it is shown: "Go".
+    pub name: String,
+    /// A site of the type is served by a dev server Flock runs.
+    pub dev_server: bool,
+}
+
+impl Status {
+    /// The types a site can be: the daemon's list, or the four there were before it sent one.
+    pub fn types(&self) -> Vec<SiteTypeInfo> {
+        if !self.site_types.is_empty() {
+            return self.site_types.clone();
+        }
+        [("php", "PHP", false), ("node", "Node.js", true), ("rust", "Rust", true), ("go", "Go", true)]
+            .into_iter()
+            .map(|(key, name, dev_server)| SiteTypeInfo { key: key.to_owned(), name: name.to_owned(), dev_server })
+            .collect()
+    }
+}
+
 /// GET /v1/status (api.Status).
 #[derive(Deserialize, Debug, Clone, PartialEq, Default)]
 #[serde(default)]
@@ -668,6 +693,9 @@ pub struct Status {
     pub xdebug: bool,
     pub xdebug_breakpoints: bool,
     pub sites: Vec<SiteStatus>,
+    /// The types a site can be, in the order they are offered; an older daemon sends none (see
+    /// Status::types).
+    pub site_types: Vec<SiteTypeInfo>,
     /// Names served by a server of their own, e.g. a dev server on a port (`flock proxy`); an
     /// older daemon sends none.
     pub proxies: Vec<ProxyStatus>,
@@ -1186,20 +1214,25 @@ pub struct SiteStatus {
     /// Reverb installed.
     pub reverb: Option<SiteReverb>,
     pub reverb_available: bool,
-    /// php, node, rust or go; older daemons send none, which means php.
+    /// The key of the site's type (php, node, rust, go: see Status::types); older daemons send
+    /// none, which means php.
     #[serde(rename = "type")]
     pub kind: String,
-    /// A Node.js site's dev server.
-    pub node_server: Option<SiteNodeServer>,
+    /// How the type is shown ("Node.js"); empty from a daemon before it said.
+    pub type_name: String,
+    /// The dev server of a site whose type has one (a Node.js, Rust or Go app). Older daemons
+    /// named it node_server.
+    #[serde(alias = "node_server")]
+    pub dev_server: Option<SiteDevServer>,
     /// "", missing, current, outdated or custom.
     pub boost: String,
     pub share: Option<ShareStatus>,
 }
 
 impl SiteStatus {
-    /// A Node.js, Rust or Go app whose dev server Flock runs, rather than a PHP site.
+    /// An app whose dev server Flock runs, rather than a PHP site.
     pub fn has_dev_server(&self) -> bool {
-        matches!(self.kind.as_str(), "node" | "rust" | "go")
+        self.dev_server.is_some()
     }
 
     pub fn shared(&self) -> bool {
@@ -1316,10 +1349,13 @@ impl SiteReverb {
     }
 }
 
-/// A Node.js site's dev server, which Flock starts on the site's first visit.
+/// The dev server of a Node.js, Rust or Go site, which Flock starts on the site's first visit.
 #[derive(Deserialize, Debug, Clone, PartialEq, Default)]
 #[serde(default)]
-pub struct SiteNodeServer {
+pub struct SiteDevServer {
+    /// Flock compiles the app before its dev server runs, rather than running the project's dev
+    /// script.
+    pub builds: bool,
     /// sleeping, starting, running or failed.
     pub state: String,
     pub port: u16,
@@ -1329,7 +1365,7 @@ pub struct SiteNodeServer {
     pub log: String,
 }
 
-impl SiteNodeServer {
+impl SiteDevServer {
     /// "Sleeping · starts on the next visit", "Starting…", "Running on port 22080" or "Stopped: …".
     pub fn text(&self) -> String {
         match self.state.as_str() {
@@ -1711,6 +1747,28 @@ mod tests {
     }
 
     #[test]
+    fn decodes_the_site_types_the_daemon_lists() {
+        let json = r#"{"site_types":[{"key":"php","name":"PHP","dev_server":false},{"key":"node","name":"Node.js","dev_server":true},
+              {"key":"python","name":"Python","dev_server":true}],
+            "sites":[{"name":"api","domain":"api.test","path":"/home/a/api","type":"python","type_name":"Python",
+              "dev_server":{"state":"starting","port":22007,"command":"laravel dev","log":"python-api","builds":true}}]}"#;
+        let status: Status = serde_json::from_str(json).unwrap();
+        // A type the app has never heard of is shown as the daemon names it.
+        assert_eq!(status.types().iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), ["PHP", "Node.js", "Python"]);
+        let api = &status.sites[0];
+        assert!(api.has_dev_server() && api.type_name == "Python" && api.dev_server.as_ref().unwrap().builds);
+
+        // A daemon from before it listed them: the four types there were.
+        let old: Status = serde_json::from_str(
+            r#"{"sites":[{"name":"app","domain":"app.test","path":"/home/a/app","type":"rust",
+              "node_server":{"state":"sleeping","port":22001,"command":"laravel dev","log":"rust-app"}}]}"#,
+        )
+        .unwrap();
+        assert_eq!(old.types().iter().map(|t| t.key.as_str()).collect::<Vec<_>>(), ["php", "node", "rust", "go"]);
+        assert!(old.sites[0].has_dev_server() && !old.sites[0].dev_server.as_ref().unwrap().builds);
+    }
+
+    #[test]
     fn decodes_node_sites() {
         let json = r#"{"sites":[
             {"name":"web","domain":"web.test","path":"/home/a/web","php":"8.4","node":"22","type":"node",
@@ -1722,18 +1780,18 @@ mod tests {
         let status: Status = serde_json::from_str(json).unwrap();
         let web = &status.sites[0];
         assert!(web.has_dev_server());
-        let server = web.node_server.as_ref().unwrap();
+        let server = web.dev_server.as_ref().unwrap();
         assert_eq!(server.text(), "Running on port 22080");
         assert!(server.live() && server.note().is_none());
         assert_eq!(server.log, "node-web");
-        let docs = status.sites[1].node_server.as_ref().unwrap();
+        let docs = status.sites[1].dev_server.as_ref().unwrap();
         assert_eq!(docs.text(), "Stopped: node_modules is missing: run npm install in the project");
         assert!(docs.note().is_none() && !docs.live());
-        let sleeping = SiteNodeServer { state: "sleeping".to_owned(), ..Default::default() };
+        let sleeping = SiteDevServer { state: "sleeping".to_owned(), ..Default::default() };
         assert_eq!(sleeping.text(), "Sleeping · starts on the next visit");
         // An older daemon's site has no type: PHP.
         assert!(!status.sites[2].has_dev_server());
-        assert!(status.sites[2].node_server.is_none());
+        assert!(status.sites[2].dev_server.is_none());
         let change = SiteChange { kind: Some("node".to_owned()), ..Default::default() };
         assert_eq!(serde_json::to_value(change).unwrap(), serde_json::json!({ "type": "node" }));
     }

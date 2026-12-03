@@ -136,6 +136,9 @@ func siteStatus(t *testing.T, client *api.Client, name string) api.SiteStatus {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if len(st.SiteTypes) != len(sitetype.All()) || st.SiteTypes[0] != (api.SiteType{Key: "php", Name: "PHP"}) || !st.SiteTypes[1].DevServer {
+		t.Fatalf("site types: %+v", st.SiteTypes)
+	}
 	for _, s := range st.Sites {
 		if s.Name == name {
 			return s
@@ -215,7 +218,7 @@ func TestAGoSiteRunsLaravelDevOnItsFirstRequest(t *testing.T) {
 
 	// Without the Laravel CLI, Flock installs it and Go (here there is nothing to install from),
 	// and the site says so.
-	if s := siteStatus(t, client, "app"); s.Type != config.TypeGo || s.DevServer == nil || !strings.Contains(s.DevServer.Problem, "Go and the Laravel CLI") ||
+	if s := siteStatus(t, client, "app"); s.Type != config.TypeGo || s.TypeName != "Go" || s.DevServer == nil || !s.DevServer.Builds || !strings.Contains(s.DevServer.Problem, "Go and the Laravel CLI") ||
 		!strings.Contains(s.DevServer.Problem, "flock go install") {
 		t.Fatalf("without laravel: %+v %+v", s, s.DevServer)
 	}
@@ -263,7 +266,7 @@ func TestANodeSiteStartsOnItsFirstRequest(t *testing.T) {
 	client := startDaemon(t, root)
 
 	s := siteStatus(t, client, "app")
-	if s.Type != config.TypeNode || s.DevServer == nil || s.DevServer.State != api.DevSleeping || s.DevServer.Log != "node-app" {
+	if s.Type != config.TypeNode || s.TypeName != "Node.js" || s.DevServer == nil || s.DevServer.State != api.DevSleeping || s.DevServer.Log != "node-app" || s.DevServer.Builds {
 		t.Fatalf("before the first request: %+v %+v", s, s.DevServer)
 	}
 	port := s.DevServer.Port

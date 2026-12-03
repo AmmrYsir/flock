@@ -262,6 +262,33 @@ public class DecodingTests
     }
 
     [Fact]
+    public void DecodesTheSiteTypesTheDaemonLists()
+    {
+        var status = FlockJson.Decode<Status>("""
+            {"version":"dev","pid":1,"started_at":"2026-10-13T14:10:01Z",
+             "site_types":[{"key":"php","name":"PHP","dev_server":false},{"key":"node","name":"Node.js","dev_server":true},
+                           {"key":"python","name":"Python","dev_server":true}],
+             "sites":[{"name":"api","domain":"api.test","path":"C:\\code\\api","type":"python","type_name":"Python",
+                       "dev_server":{"state":"starting","port":22007,"command":"laravel dev","log":"python-api","builds":true}}]}
+            """);
+
+        // A type the app has never heard of is shown as the daemon names it.
+        Assert.Equal(["PHP", "Node.js", "Python"], status.SiteTypes.Select(type => type.Name));
+        Assert.True(status.SiteTypes[2].DevServer);
+        var api = status.Sites[0];
+        Assert.Equal(("python", "Python", true, true), (api.Type, api.TypeLabel, api.HasDevServer, api.DevServer!.Builds));
+
+        // A daemon from before it listed them: the four types there were, named by the app.
+        var old = FlockJson.Decode<Status>("""
+            {"version":"dev","pid":1,"started_at":"2026-10-13T14:10:01Z",
+             "sites":[{"name":"app","domain":"app.test","path":"C:\\code\\app","type":"rust",
+                       "node_server":{"state":"sleeping","port":22001,"command":"laravel dev","log":"rust-app"}}]}
+            """);
+        Assert.Equal(["php", "node", "rust", "go"], old.SiteTypes.Select(type => type.Key));
+        Assert.Equal(("Rust", true, false), (old.Sites[0].TypeLabel, old.Sites[0].HasDevServer, old.Sites[0].DevServer!.Builds));
+    }
+
+    [Fact]
     public void DecodesWhatFlockRunsForASiteOrProxy()
     {
         var status = FlockJson.Decode<Status>("""
@@ -278,12 +305,12 @@ public class DecodingTests
 
         var web = status.Sites[0];
         Assert.True(web.HasDevServer);
-        Assert.Equal(("Running on port 22417", false, true, true), (web.NodeServer!.StateLabel, web.NodeServer.CanStart, web.NodeServer.CanStop, web.NodeServer.CanRestart));
-        var docs = status.Sites[1].NodeServer!;
+        Assert.Equal(("Running on port 22417", false, true, true), (web.DevServer!.StateLabel, web.DevServer.CanStart, web.DevServer.CanStop, web.DevServer.CanRestart));
+        var docs = status.Sites[1].DevServer!;
         Assert.Equal(("Stopped: node_modules is missing: run npm install in the project", true, false), (docs.StateLabel, docs.CanStart, docs.CanStop));
         // A site an older daemon sends without a type is a PHP site.
         Assert.Equal((false, Status.SiteType.Php), (status.Sites[2].HasDevServer, status.Sites[2].Type));
-        Assert.Null(status.Sites[2].NodeServer);
+        Assert.Null(status.Sites[2].DevServer);
 
         var s3 = status.Proxies[0].Command!;
         Assert.Equal(("docker compose stop", "Starting…", false, true, "proxy-s3"), (s3.StopCommand, s3.StateLabel, s3.CanStart, s3.CanStop, s3.Log));

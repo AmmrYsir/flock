@@ -166,7 +166,8 @@ func (d *daemon) devSite(cfg *config.Config, site config.Site, dev sitetype.DevS
 	devs.specs[site.Name], devs.ports[site.Name], devs.types[site.Name] = spec, port, dev
 	// A PHP site's settings don't apply.
 	status.Server, status.Worker, status.OctaneAvailable, status.ReverbAvailable, status.PHP = "", "", false, false, ""
-	status.DevServer = &api.SiteDevServer{State: api.DevSleeping, Port: port, Command: command, Log: spec.Name, Problem: d.devSiteProblem(dev, run, spec.Env)}
+	_, builds := dev.(sitetype.Builder)
+	status.DevServer = &api.SiteDevServer{State: api.DevSleeping, Port: port, Command: command, Log: spec.Name, Problem: d.devSiteProblem(dev, run, spec.Env), Builds: builds}
 	status.URL = origin
 	if d.dev.isAwake(site.Name) && !runningAsRoot() {
 		d.procs.Ensure(spec)
@@ -535,4 +536,14 @@ func logTail(path string, n int64) []byte {
 	}
 	data, _ := io.ReadAll(f)
 	return data
+}
+
+// siteTypes are the types a site can be, as the apps are told them.
+func siteTypes() []api.SiteType {
+	var types []api.SiteType
+	for _, t := range sitetype.All() {
+		_, dev := t.(sitetype.DevServer)
+		types = append(types, api.SiteType{Key: t.Key(), Name: t.Name(), DevServer: dev})
+	}
+	return types
 }

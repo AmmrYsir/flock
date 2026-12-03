@@ -272,15 +272,40 @@ private func decode<T: Decodable>(_ type: T.Type, _ json: String) throws -> T {
 
     let web = status.sites[0]
     #expect(web.type == .node && web.hasDevServer)
-    let server = try #require(web.nodeServer)
+    let server = try #require(web.devServer)
     #expect(server.state == .running && server.port == 22417 && server.log == "node-web" && server.problem == nil)
     #expect(server.command == "npm run dev -- --port 22417")
 
-    #expect(status.sites[1].nodeServer?.state == .failed && status.sites[1].nodeServer?.problem?.contains("npm install") == true)
+    #expect(status.sites[1].devServer?.state == .failed && status.sites[1].devServer?.problem?.contains("npm install") == true)
 
     // A PHP site, and one from a daemon before types: PHP, without a dev server.
-    #expect(status.sites[2].type == .php && status.sites[2].nodeServer == nil)
+    #expect(status.sites[2].type == .php && status.sites[2].devServer == nil)
     #expect(status.sites[3].type == .php && !status.sites[3].hasDevServer)
+}
+
+@Test func decodesTheSiteTypesTheDaemonLists() throws {
+    let status = try decode(Status.self, """
+    {"version":"dev","pid":1,"started_at":"2026-10-13T14:10:01Z",
+     "site_types":[{"key":"php","name":"PHP","dev_server":false},{"key":"node","name":"Node.js","dev_server":true},
+                   {"key":"python","name":"Python","dev_server":true}],
+     "sites":[{"name":"api","domain":"api.test","path":"/code/api","type":"python","type_name":"Python",
+               "dev_server":{"state":"starting","port":22007,"command":"laravel dev","log":"python-api","builds":true}}]}
+    """)
+
+    // A type the app has never heard of is shown as the daemon names it.
+    #expect(status.siteTypes.map(\.name) == ["PHP", "Node.js", "Python"] && status.siteTypes[2].devServer)
+    let api = status.sites[0]
+    #expect(api.type.rawValue == "python" && api.typeName == "Python" && api.hasDevServer)
+    #expect(api.devServer?.state == .starting && api.devServer?.builds == true)
+
+    // A daemon from before it listed them: the four types there were, named by the app.
+    let old = try decode(Status.self, """
+    {"version":"dev","pid":1,"started_at":"2026-10-13T14:10:01Z",
+     "sites":[{"name":"app","domain":"app.test","path":"/code/app","type":"rust",
+               "node_server":{"state":"sleeping","port":22001,"command":"laravel dev","log":"rust-app"}}]}
+    """)
+    #expect(old.siteTypes.map(\.key.rawValue) == ["php", "node", "rust", "go"])
+    #expect(old.sites[0].typeName == "Rust" && old.sites[0].hasDevServer && old.sites[0].devServer?.builds == false)
 }
 
 @Test func decodesAProxysCommand() throws {
