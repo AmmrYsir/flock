@@ -20,6 +20,7 @@ import (
 	"flock/internal/php"
 	"flock/internal/postgres"
 	"flock/internal/project"
+	"flock/internal/sitetype"
 )
 
 // additive marks tools that change something but never remove anything.
@@ -827,7 +828,7 @@ func (s *server) updateSite(ctx context.Context, _ *mcp.CallToolRequest, in upda
 		st, err = s.Daemon.UpdateSite(ctx, site.Name, change)
 		msg = fmt.Sprintf("%s now runs on %s.", site.Name, in.Server)
 	case "set_type":
-		if in.Type != config.TypePHP && in.Type != config.TypeNode && in.Type != config.TypeRust && in.Type != config.TypeGo {
+		if !sitetype.Valid(in.Type) {
 			return nil, siteActionOut{}, errors.New("set_type needs type: " + config.Types)
 		}
 		st, err = s.Daemon.UpdateSite(ctx, site.Name, api.SiteChange{Type: &in.Type})

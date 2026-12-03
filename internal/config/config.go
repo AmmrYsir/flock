@@ -12,6 +12,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"flock/internal/sitetype"
 )
 
 // Config is stored as JSON in <root>/config.json.
@@ -425,11 +427,10 @@ func (c *Config) Upsert(site Site) error {
 	if site.IsWorktree() {
 		return fmt.Errorf("%s is a git worktree of %s and uses its settings — change them on %s", site.Name, site.Parent, site.Parent)
 	}
-	switch site.Type {
-	case "":
+	switch {
+	case site.Type == "":
 		site.Type = DetectType(site.Path)
-	case TypePHP, TypeNode, TypeRust, TypeGo:
-	default:
+	case !sitetype.Valid(site.Type):
 		return fmt.Errorf("unknown site type %q (%s)", site.Type, Types)
 	}
 	if _, ok := c.FindProxy(site.Name); ok {

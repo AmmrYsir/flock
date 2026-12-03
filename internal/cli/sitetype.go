@@ -4,6 +4,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"flock/internal/config"
+	"flock/internal/sitetype"
 )
 
 func newTypeCommand() *cobra.Command {
@@ -16,7 +17,7 @@ func newTypeCommand() *cobra.Command {
 			"is first visited, on a port Flock picks. A Rust or Go app's is `laravel dev`.",
 		Example:   "  flock type node\n  flock type php blog",
 		Args:      cobra.RangeArgs(1, 2),
-		ValidArgs: []string{config.TypePHP, config.TypeNode, config.TypeRust, config.TypeGo},
+		ValidArgs: sitetype.Keys(),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			s, err := load()
 			if err != nil {
