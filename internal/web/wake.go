@@ -13,7 +13,7 @@ import (
 	"flock/internal/sitetype"
 )
 
-// WakeFunc is told of every request to a Node.js, Rust or Go site (see Site.Node) before it passes to
+// WakeFunc is told of every request to a Node.js, Rust or Go site (see Site.Dev) before it passes to
 // the site's dev server, which it starts when it isn't running. It returns what the server is
 // doing, for the page shown while it doesn't answer, and done, called when the request is over:
 // for a WebSocket (hot reload), once the connection closes.
@@ -54,8 +54,8 @@ func init() {
 }
 
 // wakeHandler tells the daemon of a request to a Node.js, Rust or Go site, and sets
-// {http.vars.flock_node_state}, {http.vars.flock_node_problem} and what Waking has besides
-// (flock_node_kind, flock_node_phase, _detail, _count, _total, _percent, _elapsed, _output) for the page shown while
+// {http.vars.flock_dev_state}, {http.vars.flock_dev_problem} and what Waking has besides
+// (flock_dev_kind, flock_dev_phase, _detail, _count, _total, _percent, _elapsed, _output) for the page shown while
 // its dev server doesn't answer.
 type wakeHandler struct {
 	Site string `json:"site"`
@@ -97,13 +97,13 @@ func (s wakeHandler) ServeHTTP(w http.ResponseWriter, r *http.Request, next cadd
 			defer done()
 		}
 		ctx := r.Context()
-		caddyhttp.SetVar(ctx, "flock_node_state", waking.State)
-		caddyhttp.SetVar(ctx, "flock_node_problem", waking.Problem)
-		caddyhttp.SetVar(ctx, "flock_node_kind", waking.Kind)
-		caddyhttp.SetVar(ctx, "flock_node_phase", waking.Phase)
-		caddyhttp.SetVar(ctx, "flock_node_detail", waking.Detail)
-		caddyhttp.SetVar(ctx, "flock_node_output", waking.Output)
-		caddyhttp.SetVar(ctx, "flock_node_elapsed", elapsed(waking.Elapsed))
+		caddyhttp.SetVar(ctx, "flock_dev_state", waking.State)
+		caddyhttp.SetVar(ctx, "flock_dev_problem", waking.Problem)
+		caddyhttp.SetVar(ctx, "flock_dev_kind", waking.Kind)
+		caddyhttp.SetVar(ctx, "flock_dev_phase", waking.Phase)
+		caddyhttp.SetVar(ctx, "flock_dev_detail", waking.Detail)
+		caddyhttp.SetVar(ctx, "flock_dev_output", waking.Output)
+		caddyhttp.SetVar(ctx, "flock_dev_elapsed", elapsed(waking.Elapsed))
 		count, total, percent := "", "", ""
 		if waking.Count > 0 {
 			count = strconv.Itoa(waking.Count)
@@ -112,9 +112,9 @@ func (s wakeHandler) ServeHTTP(w http.ResponseWriter, r *http.Request, next cadd
 			// Never full: the total is an estimate, and the app still has to start.
 			total, percent = strconv.Itoa(max(waking.Total, waking.Count)), strconv.Itoa(min(97, 3+waking.Count*94/waking.Total))
 		}
-		caddyhttp.SetVar(ctx, "flock_node_count", count)
-		caddyhttp.SetVar(ctx, "flock_node_total", total)
-		caddyhttp.SetVar(ctx, "flock_node_percent", percent)
+		caddyhttp.SetVar(ctx, "flock_dev_count", count)
+		caddyhttp.SetVar(ctx, "flock_dev_total", total)
+		caddyhttp.SetVar(ctx, "flock_dev_percent", percent)
 	}
 	return next.ServeHTTP(w, r)
 }

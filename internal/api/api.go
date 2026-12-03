@@ -201,9 +201,9 @@ type SiteStatus struct {
 	Reverb          *SiteReverb `json:"reverb,omitempty"`
 	ReverbAvailable bool        `json:"reverb_available"`
 	// Type is what the site is: "php" or "node" (see config.Site.Type). A Node.js site has
-	// NodeServer instead of the PHP settings (PHP, Root, Server, FrankenPHP, Reverb).
-	Type       string          `json:"type"`
-	NodeServer *SiteNodeServer `json:"node_server,omitempty"`
+	// DevServer instead of the PHP settings (PHP, Root, Server, FrankenPHP, Reverb).
+	Type      string         `json:"type"`
+	DevServer *SiteDevServer `json:"node_server,omitempty"`
 	// Boost is whether the project uses Laravel Boost and has Flock's guideline (see package boost):
 	// "" (no Boost), "missing", "current", "outdated" or "custom".
 	Boost string `json:"boost,omitempty"`
@@ -219,22 +219,22 @@ const (
 	FrankenPHPUnavailable = "unavailable" // no build for this platform or PHP version; see Problem
 )
 
-// SiteNodeServer is the dev server of a Node.js site. Flock starts it on the site's first request.
-type SiteNodeServer struct {
-	State   string `json:"state"` // NodeSleeping, NodeStarting, NodeRunning or NodeFailed
+// SiteDevServer is the dev server of a Node.js site. Flock starts it on the site's first request.
+type SiteDevServer struct {
+	State   string `json:"state"` // DevSleeping, DevStarting, DevRunning or DevFailed
 	Port    int    `json:"port"`  // the loopback port it gets (PORT and --port), "localhost" for both IPv4 and IPv6
 	Command string `json:"command"`
 	Problem string `json:"problem,omitempty"` // why it failed or can't start
 	Log     string `json:"log"`               // name for /v1/logs/services/{name}: its output
 }
 
-// States of a SiteNodeServer: not running until a request comes, starting (it runs but doesn't
+// States of a SiteDevServer: not running until a request comes, starting (it runs but doesn't
 // answer yet), running, or exited (it's started again after a while).
 const (
-	NodeSleeping = "sleeping"
-	NodeStarting = "starting"
-	NodeRunning  = "running"
-	NodeFailed   = "failed"
+	DevSleeping = "sleeping"
+	DevStarting = "starting"
+	DevRunning  = "running"
+	DevFailed   = "failed"
 )
 
 // SiteFrankenPHP is a site's FrankenPHP process.

@@ -96,9 +96,9 @@ func (d *daemon) RestartSite(name string) error {
 	d.restarts[name]++
 	d.mu.Unlock()
 	if node {
-		d.node.mu.Lock()
-		d.node.wake(name)
-		d.node.mu.Unlock()
+		d.dev.mu.Lock()
+		d.dev.wake(name)
+		d.dev.mu.Unlock()
 	}
 	return d.reload()
 }

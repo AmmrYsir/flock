@@ -39,10 +39,10 @@ func (d *daemon) StartShare(name string, allow []string, debug bool) error {
 	}
 	plan := sitetype.Of(site.Kind()).Share()
 	if site.DevServer() {
-		// Visitors reach the dev server: it runs while the share does (see sleepNodeSites).
-		if waking, done := d.wakeNode(name); done != nil {
+		// Visitors reach the dev server: it runs while the share does (see sleepDevSites).
+		if waking, done := d.wakeDev(name); done != nil {
 			done()
-		} else if waking.State == api.NodeFailed {
+		} else if waking.State == api.DevFailed {
 			return fmt.Errorf("%s's dev server can't run: %s", name, waking.Problem)
 		}
 	}

@@ -38,8 +38,8 @@ type Share struct {
 	Domain string
 	Origin string
 	// Node is the Node.js site's name: its visitors start its dev server like the site's own do
-	// (see Site.Node), e.g. after it was stopped while the share ran.
-	Node string
+	// (see Site.Dev), e.g. after it was stopped while the share ran.
+	Dev string
 	// A Laravel for Rust or for Go app's share has both Proxy (its server, which `laravel dev` runs) and
 	// Public: it is guarded like a PHP share (see shareBlock) rather than like a Node.js app's. The
 	// app's own server answers, and Vite's dev server is never reached. The server is one process
@@ -48,10 +48,10 @@ type Share struct {
 	// (see maskWriter).
 }
 
-// nodeShareBlock serves a Node.js app's share from its dev server, with the same forwarded headers
+// devShareBlock serves a Node.js app's share from its dev server, with the same forwarded headers
 // as a PHP share's. flock_share blocks dotfiles but the dev servers' own folders (see
 // blockedNodeSharePath). A Rust or Go app's share (see Share.Public) is guarded as a PHP share is.
-func nodeShareBlock(s Share) string {
+func devShareBlock(s Share) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "\nhttp://:%d {\n\tbind 127.0.0.1\n\timport flock_site\n", s.Port)
 	b.WriteString("\theader {\n\t\tX-Robots-Tag \"noindex, nofollow\"\n\t\tReferrer-Policy same-origin\n\t}\n")
@@ -66,8 +66,8 @@ func nodeShareBlock(s Share) string {
 	default:
 		fmt.Fprintf(&b, "\tflock_share * %s %s\n", quote(s.Public), maskErrors)
 	}
-	if s.Node != "" {
-		fmt.Fprintf(&b, "\tflock_wake %s\n", quote(s.Node))
+	if s.Dev != "" {
+		fmt.Fprintf(&b, "\tflock_wake %s\n", quote(s.Dev))
 	}
 	fmt.Fprintf(&b, "\treverse_proxy %s {\n", quote(s.Proxy))
 	for _, h := range [][2]string{
@@ -99,7 +99,7 @@ func nodeShareBlock(s Share) string {
 //   - search engines are asked not to index it, and links out don't send the tunnel's URL along.
 func shareBlock(s Share) string {
 	if s.Proxy != "" {
-		return nodeShareBlock(s)
+		return devShareBlock(s)
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "\nhttp://:%d {\n\tbind 127.0.0.1\n\timport flock_site\n", s.Port)
@@ -195,7 +195,7 @@ func (s *shareHandler) UnmarshalCaddyfile(d *caddyfile.Dispenser) error {
 
 func (s shareHandler) ServeHTTP(w http.ResponseWriter, r *http.Request, next caddyhttp.Handler) error {
 	if s.Public == "" {
-		// A Node.js app's share (see nodeShareBlock).
+		// A Node.js app's share (see devShareBlock).
 		if blockedNodeSharePath(r.URL.Path) {
 			return caddyhttp.Error(http.StatusNotFound, nil)
 		}

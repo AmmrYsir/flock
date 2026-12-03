@@ -113,7 +113,7 @@ type daemon struct {
 	proxies  []api.ProxyStatus
 	probe    serverProbe // what answers at the proxies' upstreams
 	runs     proxyRuns   // the proxies' commands Flock started (see StartProxy)
-	node     nodeRuns    // the Node.js sites' dev servers (see wakeNode)
+	dev      devRuns     // the Node.js sites' dev servers (see wakeDev)
 	warnings []string
 	problems map[string]string // why an installed catalog service isn't running, by id
 	// breakpoints finds PhpStorm breakpoints; breakpointSites is what the last reload found, by site path.
@@ -318,7 +318,7 @@ func Run(ctx context.Context, cfg Config) error {
 	d.catalog = catalog.NewManager(cfg.Root, catalog.Kinds(runtime.GOOS), d.binaries, d.Mutate)
 	go d.catalog.Run(ctx)
 	d.worktrees = worktree.NewManager(cfg.Root)
-	go d.sleepNodeSites(ctx, nodeIdle, nodeSleepCheck)
+	go d.sleepDevSites(ctx, devIdle, devSleepCheck)
 	d.shares = share.NewManager(cfg.Root, d.binaries)
 	d.shares.Changed = func() {
 		if err := d.reload(); err != nil {
@@ -687,7 +687,7 @@ func (d *daemon) reload() error {
 	sites := cfg.AllSites()
 	extras := cfg.DomainsBySite(sites)
 	// The Node.js sites' dev servers and ports; takenPorts are Flock's own and those given out.
-	nodeSpecs, nodePorts, nodeTypes := map[string]supervisor.Spec{}, map[string]int{}, map[string]sitetype.DevServer{}
+	devSpecs, devPorts, devTypes := map[string]supervisor.Spec{}, map[string]int{}, map[string]sitetype.DevServer{}
 	takenPorts := map[int]bool{}
 	for port := range cfg.UsedPorts("") {
 		takenPorts[port] = true
@@ -727,20 +727,20 @@ func (d *daemon) reload() error {
 
 		status.Type = site.Kind()
 		if dev, ok := sitetype.Dev(site.Kind()); ok {
-			// Served by its dev server, which the first request starts (see wakeNode).
-			port := d.nodePort(site.Name, takenPorts)
+			// Served by its dev server, which the first request starts (see wakeDev).
+			port := d.devPort(site.Name, takenPorts)
 			takenPorts[port] = true
 			origin := scheme + "://" + domain + portSuffix(scheme, cfg)
-			spec, command := d.nodeSpec(cfg, site, dev, port, nodeVersion.Version, origin)
+			spec, command := d.devSpec(cfg, site, dev, port, nodeVersion.Version, origin)
 			run := sitetype.Run{Name: site.Name, Dir: site.Path, Port: port, Origin: origin}
-			nodeSpecs[site.Name], nodePorts[site.Name], nodeTypes[site.Name] = spec, port, dev
+			devSpecs[site.Name], devPorts[site.Name], devTypes[site.Name] = spec, port, dev
 			status.Server, status.Worker, status.OctaneAvailable, status.ReverbAvailable, status.PHP = "", "", false, false, ""
-			status.NodeServer = &api.SiteNodeServer{State: api.NodeSleeping, Port: port, Command: command, Log: spec.Name, Problem: d.devSiteProblem(dev, run, spec.Env)}
-			if d.node.isAwake(site.Name) && !runningAsRoot() {
+			status.DevServer = &api.SiteDevServer{State: api.DevSleeping, Port: port, Command: command, Log: spec.Name, Problem: d.devSiteProblem(dev, run, spec.Env)}
+			if d.dev.isAwake(site.Name) && !runningAsRoot() {
 				d.procs.Ensure(spec)
 				keep[spec.Name] = true
 			}
-			ws := web.Site{Name: site.Name, Domain: domain, Aliases: aliases, Proxy: "localhost:" + strconv.Itoa(port), Node: site.Name}
+			ws := web.Site{Name: site.Name, Domain: domain, Aliases: aliases, Proxy: "localhost:" + strconv.Itoa(port), Dev: site.Name}
 			if site.Secured {
 				if ws.CertFile, ws.KeyFile, err = ca.SiteCert(domain); err != nil {
 					return fmt.Errorf("certificate for %s: %w", domain, err)
@@ -871,7 +871,7 @@ func (d *daemon) reload() error {
 		statuses = append(statuses, status)
 	}
 
-	d.node.keep(nodeSpecs, nodePorts, nodeTypes)
+	d.dev.keep(devSpecs, devPorts, devTypes)
 
 	// Proxied names pass every request to their own server. A site's name wins over a proxy's: they
 	// can only clash through a parked directory or a config edited by hand.
@@ -929,7 +929,7 @@ func (d *daemon) reload() error {
 				continue
 			}
 			if info.node != "" {
-				shares = append(shares, web.Share{Port: s.Port, Proxy: info.node, Domain: info.domain, Origin: info.origin, Node: s.Site, Public: info.public, Debug: s.Debug})
+				shares = append(shares, web.Share{Port: s.Port, Proxy: info.node, Domain: info.domain, Origin: info.origin, Dev: s.Site, Public: info.public, Debug: s.Debug})
 				continue
 			}
 			upstreams, err := pool(info.version)
@@ -1074,7 +1074,7 @@ func (d *daemon) applyWeb(cfg *config.Config, bind string, sites []web.Site, wai
 		Shares:     shares,
 		TLD:        cfg.TLD,
 		Issue:      func(name string) (*tls.Certificate, error) { return d.leaves.Get(ca, name) },
-		Wake:       d.wakeNode,
+		Wake:       d.wakeDev,
 	})
 	if err != nil {
 		return err
@@ -1210,7 +1210,7 @@ func (d *daemon) Status() api.Status {
 		Processes: d.procs.Status(),
 		Warnings:  d.warnings,
 	}
-	d.liveNodeSites(st.Sites)
+	d.liveDevSites(st.Sites)
 	d.liveReverb(st.Sites)
 	if d.mail != nil {
 		st.Mail = d.mail.Addr()
