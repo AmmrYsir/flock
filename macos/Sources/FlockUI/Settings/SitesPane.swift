@@ -612,6 +612,7 @@ struct SitesPane: View {
                         Text("common.php").tag(Status.SiteType.php)
                         Text("common.nodejs").tag(Status.SiteType.node)
                         Text("common.rust").tag(Status.SiteType.rust)
+                        Text("common.go").tag(Status.SiteType.go)
                     }
                     .labelsHidden()
                     .fixedSize()

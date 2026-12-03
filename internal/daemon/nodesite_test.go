@@ -10,8 +10,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -81,6 +81,39 @@ func rustApp(t *testing.T, c *config.Config) {
 		t.Fatal(err)
 	}
 	writeFile(t, filepath.Join(parked, "app", "Cargo.toml"), "[dependencies]\nlaravel-rust = { version = \"0.1\" }\n")
+	writeFile(t, filepath.Join(parked, "app", "package.json"), `{"scripts": {"dev": "concurrently"}}`)
+	c.Parked = []string{parked}
+}
+
+// fakeGo installs a Go toolchain as Flock does, and puts a go into Flock's bin folder that lists
+// three packages and compiles one, for the build Flock runs before laravel dev.
+func fakeGo(t *testing.T, root string) {
+	t.Helper()
+	exe, name, script := "", "go", "#!/bin/sh\nif [ \"$1\" = list ]; then echo fmt; echo go.laravel.com; fi\necho app\n"
+	if runtime.GOOS == "windows" {
+		exe, name, script = ".exe", "go.cmd", "@if \"%1\"==\"list\" (echo fmt& echo go.laravel.com)\r\n@echo app\r\n"
+	}
+	for path, content := range map[string]string{
+		filepath.Join(root, "bin", name):                     script,
+		filepath.Join(root, "go", "1.27.3", "bin", "go"+exe): "",
+	} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// goApp is a parked folder with a Laravel for Go app in it.
+func goApp(t *testing.T, c *config.Config) {
+	t.Helper()
+	parked := t.TempDir()
+	if err := os.Mkdir(filepath.Join(parked, "app"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(parked, "app", "go.mod"), "module app\n\ngo 1.27\n\nrequire go.laravel.com v0.1.0\n")
 	writeFile(t, filepath.Join(parked, "app", "package.json"), `{"scripts": {"dev": "concurrently"}}`)
 	c.Parked = []string{parked}
 }
@@ -172,6 +205,54 @@ func TestARustSiteRunsLaravelDevOnItsFirstRequest(t *testing.T) {
 	}
 	if s := siteStatus(t, client, "app"); s.NodeServer.State != api.NodeSleeping {
 		t.Fatalf("after stopping: %+v", s.NodeServer)
+	}
+}
+
+func TestAGoSiteRunsLaravelDevOnItsFirstRequest(t *testing.T) {
+	root, cfg := testRoot(t, func(c *config.Config) { goApp(t, c) })
+	client := startDaemon(t, root)
+
+	// Without the Laravel CLI, Flock installs it and Go (here there is nothing to install from),
+	// and the site says so.
+	if s := siteStatus(t, client, "app"); s.Type != config.TypeGo || s.NodeServer == nil || !strings.Contains(s.NodeServer.Problem, "Go and the Laravel CLI") ||
+		!strings.Contains(s.NodeServer.Problem, "flock go install") {
+		t.Fatalf("without laravel: %+v %+v", s, s.NodeServer)
+	}
+	fakeLaravel(t, root)
+	fakeGo(t, root)
+	if _, err := client.Reload(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	s := siteStatus(t, client, "app")
+	if s.NodeServer.Problem != "" || s.NodeServer.State != api.NodeSleeping || s.NodeServer.Log != "go-app" || s.NodeServer.Command != "laravel dev" || s.PHP != "" {
+		t.Fatalf("before the first request: %+v %+v", s, s.NodeServer)
+	}
+
+	if code, page, _ := getPage(t, cfg, "app.test"); code != http.StatusServiceUnavailable || page != "node-starting" {
+		t.Fatalf("first request: %d %q", code, page)
+	}
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		code, _, body := getPage(t, cfg, "app.test")
+		if code == http.StatusOK && body == "dev server for app.test" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the dev server didn't answer: %d\n%s\nlog:\n%s", code, body, readLog(t, root, "go-app"))
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	// Its packages are counted and it is built, then told its address and the URL it is served at.
+	log := readLog(t, root, "go-app")
+	counting, begin, start := strings.Index(log, goCountMarker), strings.Index(log, rustBuildMarker), strings.Index(log, rustStartMarker)
+	if !strings.Contains(log, "laravel dev for http://app.test") || counting < 0 || begin < counting || start < begin || strings.Contains(log, goFailedMarker) {
+		t.Fatalf("log:\n%s", log)
+	}
+	if _, _, count, total, _ := goBuild([]byte(log[:start])); count != 1 || total != 3 {
+		t.Fatalf("the build compiled %d of %d packages\nlog:\n%s", count, total, log)
+	}
+	if s := siteStatus(t, client, "app"); s.NodeServer.State != api.NodeRunning {
+		t.Fatalf("after it answered: %+v", s.NodeServer)
 	}
 }
 

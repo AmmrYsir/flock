@@ -1378,6 +1378,28 @@
         }
       }
     },
+    "common.go" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Go"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Go"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Go"
+          }
+        }
+      }
+    },
     "common.hide" : {
       "localizations" : {
         "cs" : {
@@ -15502,7 +15524,7 @@
       }
     },
     "sites.type" : {
-      "comment" : "A site's type: PHP, Node.js or Rust",
+      "comment" : "A site's type: PHP, Node.js, Rust or Go",
       "localizations" : {
         "cs" : {
           "stringUnit" : {

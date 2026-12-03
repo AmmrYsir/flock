@@ -122,8 +122,8 @@ type Site struct {
 	// Domain is the domain the site is served as when it isn't <name>.<tld>, e.g.
 	// "filament.ui-playground.test" for the site filament-ui-playground (see SetDomain).
 	Domain string `json:"domain,omitempty"`
-	// Type is what the site is: TypePHP, TypeNode or TypeRust. Sites stored before types existed
-	// have none, which means TypePHP (see Kind); Load fills it in, so they're saved with it.
+	// Type is what the site is: TypePHP, TypeNode, TypeRust or TypeGo. Sites stored before types
+	// existed have none, which means TypePHP (see Kind); Load fills it in, so they're saved with it.
 	Type    string `json:"type,omitempty"`
 	PHP     string `json:"php,omitempty"`  // "8.5"; empty means Config.DefaultPHP
 	Node    string `json:"node,omitempty"` // major, e.g. "22"; empty means Config.DefaultNode
@@ -428,9 +428,9 @@ func (c *Config) Upsert(site Site) error {
 	switch site.Type {
 	case "":
 		site.Type = DetectType(site.Path)
-	case TypePHP, TypeNode, TypeRust:
+	case TypePHP, TypeNode, TypeRust, TypeGo:
 	default:
-		return fmt.Errorf("unknown site type %q (php, node or rust)", site.Type)
+		return fmt.Errorf("unknown site type %q (%s)", site.Type, Types)
 	}
 	if _, ok := c.FindProxy(site.Name); ok {
 		return fmt.Errorf("%s is a proxy's name — remove it with `flock unproxy %s` first, or choose another name", site.Name, site.Name)

@@ -69,7 +69,7 @@ internal sealed partial class SiteDetailViewModel : DetailViewModel
     public bool HasMenu => HasPins || HasUnpins;
 
     // The types in the order of the type picker's items.
-    private static readonly string[] Types = [Status.SiteType.Php, Status.SiteType.Node, Status.SiteType.Rust];
+    private static readonly string[] Types = [Status.SiteType.Php, Status.SiteType.Node, Status.SiteType.Rust, Status.SiteType.Go];
 
     // Site: its type, HTTPS, the domains besides its own and the document root.
     public int TypeIndex

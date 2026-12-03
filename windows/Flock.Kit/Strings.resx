@@ -274,6 +274,9 @@ Quit the app anyway? Flock keeps running.</value>
     <data name="Common_Frankenphp" xml:space="preserve">
         <value>FrankenPHP</value>
     </data>
+    <data name="Common_Go" xml:space="preserve">
+        <value>Go</value>
+    </data>
     <data name="Common_Hide" xml:space="preserve">
         <value>Hide</value>
     </data>
@@ -1863,7 +1866,7 @@ Quit the app anyway? Flock keeps running.</value>
     </data>
     <data name="Sites_DevServerFootnoteRust" xml:space="preserve">
         <value>Flock builds the app and runs laravel dev when the site is visited, and stops it after 30 minutes without visits.</value>
-        <comment>A Rust site's dev server; laravel dev is a command</comment>
+        <comment>A Rust or Go site's dev server; laravel dev is a command</comment>
     </data>
     <data name="Sites_DocumentRoot" xml:space="preserve">
         <value>Document root</value>
@@ -2317,7 +2320,7 @@ Quit the app anyway? Flock keeps running.</value>
     </data>
     <data name="Sites_Type" xml:space="preserve">
         <value>Type</value>
-        <comment>A site's type: PHP, Node.js or Rust</comment>
+        <comment>A site's type: PHP, Node.js, Rust or Go</comment>
     </data>
     <data name="Sites_Unpin" xml:space="preserve">
         <value>Unpin</value>

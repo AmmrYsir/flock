@@ -38,7 +38,7 @@ use crate::prefs;
 use crate::ui;
 
 /// The site types (the API's values), in the order of the type picker's rows.
-const SITE_KINDS: [&str; 3] = ["php", "node", "rust"];
+const SITE_KINDS: [&str; 4] = ["php", "node", "rust", "go"];
 
 #[derive(Clone)]
 pub struct SitesPane(Rc<Inner>);
@@ -530,7 +530,7 @@ impl Inner {
         let group = group(tr!("sites.site"), if site.has_dev_server() { "" } else { tr!("sites.document_root_is_the_folder") });
         let kind = adw::ComboRow::builder()
             .title(tr!("sites.type"))
-            .model(&gtk::StringList::new(&["PHP", "Node.js", "Rust"]))
+            .model(&gtk::StringList::new(&["PHP", "Node.js", "Rust", "Go"]))
             .selected(SITE_KINDS.iter().position(|kind| *kind == site.kind).unwrap_or(0) as u32)
             .build();
         let (this, name) = (self.clone(), site.name.clone());
@@ -1123,7 +1123,7 @@ impl Inner {
 
     /// A Node.js site's dev server: its state with Start, Stop and Restart, and the command it runs.
     fn dev_server_group(self: &Rc<Self>, site: &SiteStatus, server: &SiteNodeServer) -> adw::PreferencesGroup {
-        let footnote = if site.kind == "rust" { tr!("sites.dev_server_footnote_rust") } else { tr!("sites.flock_runs_the_projects_dev") };
+        let footnote = if matches!(site.kind.as_str(), "rust" | "go") { tr!("sites.dev_server_footnote_rust") } else { tr!("sites.flock_runs_the_projects_dev") };
         let group = group(tr!("sites.server"), footnote);
         let mut subtitle = server.text();
         if let Some(note) = server.note() {

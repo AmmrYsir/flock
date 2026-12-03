@@ -137,8 +137,8 @@ func newSitesCommand() *cobra.Command {
 					switch site.Type {
 					case config.TypeNode:
 						version, root = "Node.js "+site.Node, "-"
-					case config.TypeRust:
-						version, root = "Rust", "-"
+					case config.TypeRust, config.TypeGo:
+						version, root = config.TypeName(site.Type), "-"
 					}
 					fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", site.Name, version, url, root, site.Path)
 				}
@@ -156,8 +156,8 @@ func newSitesCommand() *cobra.Command {
 				switch site.Kind() {
 				case config.TypeNode:
 					version, root = "Node.js "+s.cfg.NodeFor(site), "-"
-				case config.TypeRust:
-					version, root = "Rust", "-"
+				case config.TypeRust, config.TypeGo:
+					version, root = config.TypeName(site.Kind()), "-"
 				}
 				fmt.Fprintf(w, "%s\t%s\t%s://%s\t%s\t%s\n", site.Name, version, scheme, s.cfg.Domain(site), root, site.Path)
 			}

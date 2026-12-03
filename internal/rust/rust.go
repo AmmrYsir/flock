@@ -1,7 +1,8 @@
 // Package rust installs what a Laravel for Rust app is built and run with, from the binaries
 // manifest: the Rust toolchain (rustc, cargo, clippy, rustfmt) into <root>/rust/<version>/ and the
 // Laravel CLI (`laravel new`, `laravel dev`) into <root>/laravel-cli/<version>/. Flock has one
-// version of each: the newest the channel publishes.
+// version of each: the newest the channel publishes. A Laravel for Go app runs with the same
+// Laravel CLI, and its toolchain is installed the same way (see package golang).
 //
 // Someone who has Rust already (rustup) keeps it: Flock's shims run theirs, and Flock installs its
 // own toolchain only when there is none (see UserTool). The Laravel CLI is always Flock's once it
@@ -35,10 +36,14 @@ var Tools = []string{"cargo", "rustc", "rustdoc", "rustfmt"}
 // CLITool is the Laravel CLI's command.
 const CLITool = "laravel"
 
-// name is how a package is called in messages.
+// name is how a package is called in messages. The installer installs Go as well (see package
+// golang, which builds on this one).
 func name(pkg string) string {
-	if pkg == CLI {
+	switch pkg {
+	case CLI:
 		return "the Laravel CLI"
+	case "go":
+		return "Go"
 	}
 	return "Rust"
 }
@@ -117,14 +122,15 @@ func Latest(manifest *binaries.Manifest, pkg string) (binaries.Version, bool) {
 	return binaries.Version{}, false
 }
 
-// Installer installs the toolchain and the Laravel CLI from the manifest.
+// Installer installs a toolchain (Rust, or Go: golang.Toolchain) and the Laravel CLI from the manifest.
 type Installer struct {
 	Root    string            // Flock data directory
 	Catalog *binaries.Catalog // the manifest of the configured channel
 	HTTP    *http.Client      // defaults to http.DefaultClient
 }
 
-// Install installs the newest published release of a package (Toolchain or CLI), keeping only it.
+// Install installs the newest published release of a package (Toolchain, CLI or golang.Toolchain),
+// keeping only it.
 // It returns the version and is a no-op when that one is installed.
 func (i *Installer) Install(ctx context.Context, pkg string) (string, error) {
 	if i.Catalog == nil {

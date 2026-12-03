@@ -13,14 +13,16 @@ import (
 	"time"
 
 	"flock/internal/config"
+	"flock/internal/golang"
 	"flock/internal/rust"
 	"flock/internal/supervisor"
 	"flock/internal/web"
 )
 
-// rustInstall is the install of Rust and the Laravel CLI that the first Laravel for Rust site
-// starts. A failed one isn't retried by itself: `flock rust install` tries again.
-type rustInstall struct {
+// toolInstall is the install of a toolchain (Rust, Go) and the Laravel CLI that the first Laravel
+// for Rust or for Go site starts. A failed one isn't retried by itself: `flock rust install` or
+// `flock go install` tries again.
+type toolInstall struct {
 	mu      sync.Mutex
 	running bool
 	started time.Time
@@ -86,9 +88,43 @@ func (d *daemon) ensureLaravelCLI() {
 	}()
 }
 
-// rustInstalling reports whether the install runs, and for how many seconds.
-func (d *daemon) rustInstalling() (seconds int, running bool) {
-	r := &d.rust
+// toolchain is what a compiled Laravel app (a site of this kind) is built with.
+type toolchain struct {
+	name    string       // "Rust", "Go"
+	pkg     string       // its package in the binaries manifest
+	command string       // the Flock command that manages it: `flock <command> install`
+	install *toolInstall // the install the first site of the kind starts
+	// has reports whether it is there: Flock's, or the user's own on path.
+	has func(path string) bool
+}
+
+// toolchainOf is the toolchain of a site type: Rust's for config.TypeRust, Go's for config.TypeGo.
+func (d *daemon) toolchainOf(kind string) toolchain {
+	shims := filepath.Join(d.root, "bin")
+	if kind == config.TypeGo {
+		return toolchain{name: "Go", pkg: golang.Toolchain, command: "go", install: &d.golang, has: func(path string) bool {
+			return golang.BinDir(d.root) != "" || golang.UserTool(path, shims, "go") != ""
+		}}
+	}
+	return toolchain{name: "Rust", pkg: rust.Toolchain, command: "rust", install: &d.rust, has: func(path string) bool {
+		return rust.BinDir(d.root) != "" || rust.UserTool(path, shims, "cargo") != ""
+	}}
+}
+
+// devKind is the type of the site a dev server's process is of, from its name (see devProcess).
+func devKind(process string) string {
+	switch {
+	case strings.HasPrefix(process, "rust-"):
+		return config.TypeRust
+	case strings.HasPrefix(process, "go-"):
+		return config.TypeGo
+	}
+	return config.TypeNode
+}
+
+// toolsInstalling reports whether the install for a site type runs, and for how many seconds.
+func (d *daemon) toolsInstalling(kind string) (seconds int, running bool) {
+	r := d.toolchainOf(kind).install
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if !r.running {
@@ -100,9 +136,10 @@ func (d *daemon) rustInstalling() (seconds int, running bool) {
 // devSiteProblem is what keeps a site's dev server from starting, found on reload. env is the
 // environment the server runs with.
 func (d *daemon) devSiteProblem(site config.Site, env []string) string {
-	if site.Kind() != config.TypeRust {
+	if !site.LaravelDev() {
 		return nodeSiteProblem(site)
 	}
+	tc := d.toolchainOf(site.Kind())
 	if runningAsRoot() {
 		return "Flock runs as root here, and doesn't run a project's dev server with root's rights"
 	}
@@ -112,35 +149,35 @@ func (d *daemon) devSiteProblem(site config.Site, env []string) string {
 			path = p
 		}
 	}
-	// The user's own Rust (rustup) does; the Laravel CLI is Flock's (see package rust).
+	// The user's own Rust (rustup) or Go does; the Laravel CLI is Flock's (see package rust).
 	var missing []string
-	if rust.BinDir(d.root) == "" && rust.UserTool(path, filepath.Join(d.root, "bin"), "cargo") == "" {
-		missing = append(missing, rust.Toolchain)
+	if !tc.has(path) {
+		missing = append(missing, tc.pkg)
 	}
 	if rust.Binary(d.root, rust.CLITool) == "" {
 		missing = append(missing, rust.CLI)
 	}
 	if len(missing) > 0 {
-		running, failed := d.installRust(missing)
+		running, failed := d.installTools(tc.install, missing)
 		switch {
 		case running:
-			return fmt.Sprintf("Flock is installing Rust and the Laravel CLI: %s starts once they are there", site.Name)
+			return fmt.Sprintf("Flock is installing %s and the Laravel CLI: %s starts once they are there", tc.name, site.Name)
 		case failed != "":
-			return fmt.Sprintf("Rust and the Laravel CLI couldn't be installed (%s): run `flock rust install` to try again", failed)
+			return fmt.Sprintf("%s and the Laravel CLI couldn't be installed (%s): run `flock %s install` to try again", tc.name, failed, tc.command)
 		}
-		return fmt.Sprintf("Rust and the Laravel CLI aren't installed: run `flock rust install`, %s needs them", site.Name)
+		return fmt.Sprintf("%s and the Laravel CLI aren't installed: run `flock %s install`, %s needs them", tc.name, tc.command, site.Name)
 	}
-	if !rust.HasCompiler() {
+	// Go builds by itself.
+	if site.Kind() == config.TypeRust && !rust.HasCompiler() {
 		return "Rust builds with the system's C compiler, which isn't installed: " + rust.CompilerHint()
 	}
 	return ""
 }
 
-// installRust starts installing the packages a Rust site lacks, unless an install runs or failed.
-// It reports whether one runs now, and why the last one failed. A finished install reloads, so
-// the sites lose their problem.
-func (d *daemon) installRust(packages []string) (running bool, failed string) {
-	r := &d.rust
+// installTools starts installing the packages a Rust or Go site lacks, unless that install (r)
+// runs or failed. It reports whether one runs now, and why the last one failed. A finished install
+// reloads, so the sites lose their problem.
+func (d *daemon) installTools(r *toolInstall, packages []string) (running bool, failed string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.running || r.err != "" || d.binaries == nil {
@@ -169,16 +206,16 @@ func (d *daemon) installRust(packages []string) (running bool, failed string) {
 }
 
 // devCommand is the command a site's dev server is shown with: what Flock runs, without the build
-// Flock puts before a Rust app's (see rustShell).
+// Flock puts before a Rust or Go app's (see rustShell, goShell).
 func devCommand(site config.Site, spec supervisor.Spec) string {
-	if site.Kind() == config.TypeRust {
-		return rustCommand
+	if site.LaravelDev() {
+		return laravelDev
 	}
 	return spec.Shell
 }
 
-// The lines rustShell prints into the dev server's log: where a run's build begins, and where its
-// laravel dev does.
+// The lines rustShell and goShell print into the dev server's log: where a run's build begins, and
+// where its laravel dev does. goShell has more (see goBuild).
 const (
 	rustBuildMarker = "Flock: building the app"
 	rustStartMarker = "Flock: starting the dev server"
@@ -192,8 +229,8 @@ type rustBuildSeen struct {
 	output        string
 }
 
-// rustWaking fills in what a starting Rust site waits for: its build, read from the dev server's
-// log. The web server asks with every request, so a reading is kept for a second.
+// rustWaking fills in what a starting Rust or Go site waits for: its build, read from the dev
+// server's log. The web server asks with every request, so a reading is kept for a second.
 func (d *daemon) rustWaking(site string, spec supervisor.Spec, waking *web.Waking) {
 	r := &d.node
 	r.mu.Lock()
@@ -201,10 +238,14 @@ func (d *daemon) rustWaking(site string, spec supervisor.Spec, waking *web.Wakin
 	r.mu.Unlock()
 	if time.Since(seen.at) > time.Second {
 		seen = rustBuildSeen{at: time.Now()}
-		var first bool
-		seen.phase, seen.detail, seen.count, seen.output, first = rustBuild(logTail(spec.LogFile, 256<<10))
-		if first {
-			seen.total = lockedCrates(spec.Dir)
+		if tail := logTail(spec.LogFile, 256<<10); devKind(spec.Name) == config.TypeGo {
+			seen.phase, seen.detail, seen.count, seen.total, seen.output = goBuild(tail)
+		} else {
+			var first bool
+			seen.phase, seen.detail, seen.count, seen.output, first = rustBuild(tail)
+			if first {
+				seen.total = lockedCrates(spec.Dir)
+			}
 		}
 		r.mu.Lock()
 		r.builds[site] = seen
@@ -342,7 +383,7 @@ func lastLines(lines []string, n int) string {
 	var out []string
 	for i := len(lines) - 1; i >= 0 && len(out) < n; i-- {
 		line := strings.TrimRight(lines[i], " \t")
-		if strings.TrimSpace(line) == "" || strings.TrimSpace(line) == rustBuildMarker || strings.TrimSpace(line) == rustStartMarker {
+		if strings.TrimSpace(line) == "" || strings.HasPrefix(strings.TrimSpace(line), "Flock: ") {
 			continue
 		}
 		if len(line) > 240 {

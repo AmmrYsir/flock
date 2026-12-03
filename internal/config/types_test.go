@@ -44,6 +44,12 @@ func TestDetectType(t *testing.T) {
 		{"a build dependency, as a table", map[string]string{"package.json": devScript, "Cargo.toml": "[build-dependencies.laravel-rust]\nversion = \"0.1\"\n"}, TypeNode},
 		{"a target's build dependency, as a table", map[string]string{"Cargo.toml": "[target.'cfg(unix)'.build-dependencies.laravel-rust]\nversion = \"0.1\"\n"}, TypePHP},
 		{"Laravel for Rust, as a target's table", map[string]string{"Cargo.toml": "[target.'cfg(unix)'.dependencies.laravel-rust]\nversion = \"0.1\"\n"}, TypeRust},
+		{"Laravel for Go", map[string]string{"package.json": devScript, "go.mod": "module app\n\ngo 1.27\n\nrequire go.laravel.com v0.1.0\n\nrequire (\n\tgithub.com/google/uuid v1.6.0 // indirect\n)\n"}, TypeGo},
+		{"Laravel for Go, in a block", map[string]string{"go.mod": "module app\n\nrequire (\n\tgithub.com/google/uuid v1.6.0\n\tgo.laravel.com v0.1.0\n)\n"}, TypeGo},
+		{"Laravel for Go, only indirectly", map[string]string{"package.json": devScript, "go.mod": "module tool\n\nrequire (\n\tgo.laravel.com v0.1.0 // indirect\n)\n"}, TypeNode},
+		{"Laravel for Go, only replaced", map[string]string{"go.mod": "module tool\n\nreplace go.laravel.com => ../fork\n\nreplace (\n\tgo.laravel.com v0.1.0 => ../fork\n)\n"}, TypePHP},
+		{"a module of a similar name", map[string]string{"package.json": devScript, "go.mod": "module tool\n\nrequire go.laravel.com.example/x v1.0.0\n"}, TypeNode},
+		{"another Go project", map[string]string{"go.mod": "module tool\n\ngo 1.27\n\nrequire github.com/spf13/cobra v1.9.0\n"}, TypePHP},
 		{"another Rust project", map[string]string{"Cargo.toml": "[dependencies]\naxum = \"0.8\"\n"}, TypePHP},
 		{"plain PHP with a dev script", map[string]string{"package.json": devScript, "public/index.php": ""}, TypePHP},
 	} {

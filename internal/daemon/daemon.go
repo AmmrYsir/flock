@@ -80,8 +80,9 @@ type daemon struct {
 	php       *php.Manager
 	// binaries is the manifest of prebuilt packages for the configured channel, shared by the managers.
 	binaries *binaries.Catalog
-	// rust is the install of Rust and the Laravel CLI for the first Laravel for Rust site.
-	rust rustInstall
+	// rust is the install of Rust and the Laravel CLI for the first Laravel for Rust site, golang
+	// the one of Go and the Laravel CLI for the first Laravel for Go site.
+	rust, golang toolInstall
 	// laravel keeps the Laravel CLI installed and current.
 	laravel laravelCLI
 	// frankenphp installs FrankenPHP builds; restarts counts RestartSite calls per site (see
@@ -678,7 +679,7 @@ func (d *daemon) reload() error {
 
 	// shareable are the served sites a share can serve: their document root and PHP version, or a
 	// Node.js app's dev server and the origin it's served at.
-	// public is set for a Rust app, whose share is guarded as a PHP site's is (see web.Share).
+	// public is set for a Rust or Go app, whose share is guarded as a PHP site's is (see web.Share).
 	type shareable struct{ root, version, node, domain, origin, public string }
 	shareables := map[string]shareable{}
 
@@ -744,7 +745,7 @@ func (d *daemon) reload() error {
 			}
 			status.URL = scheme + "://" + domain + portSuffix(scheme, cfg)
 			sh := shareable{node: ws.Proxy, domain: domain, origin: scheme + "://" + domain + portSuffix(scheme, cfg)}
-			if site.Kind() == config.TypeRust {
+			if site.LaravelDev() {
 				sh.public = filepath.Join(site.Path, "public")
 			}
 			shareables[site.Name] = sh

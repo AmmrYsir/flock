@@ -1186,7 +1186,7 @@ pub struct SiteStatus {
     /// Reverb installed.
     pub reverb: Option<SiteReverb>,
     pub reverb_available: bool,
-    /// php, node or rust; older daemons send none, which means php.
+    /// php, node, rust or go; older daemons send none, which means php.
     #[serde(rename = "type")]
     pub kind: String,
     /// A Node.js site's dev server.
@@ -1197,9 +1197,9 @@ pub struct SiteStatus {
 }
 
 impl SiteStatus {
-    /// A Node.js or Rust app whose dev server Flock runs, rather than a PHP site.
+    /// A Node.js, Rust or Go app whose dev server Flock runs, rather than a PHP site.
     pub fn has_dev_server(&self) -> bool {
-        matches!(self.kind.as_str(), "node" | "rust")
+        matches!(self.kind.as_str(), "node" | "rust" | "go")
     }
 
     pub fn shared(&self) -> bool {

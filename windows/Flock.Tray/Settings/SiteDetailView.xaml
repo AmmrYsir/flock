@@ -84,6 +84,7 @@
                         <ComboBoxItem Content="{l:Loc Key=Common_Php}" />
                         <ComboBoxItem Content="{l:Loc Key=Common_Nodejs}" />
                         <ComboBoxItem Content="{l:Loc Key=Common_Rust}" />
+                        <ComboBoxItem Content="{l:Loc Key=Common_Go}" />
                     </ComboBox>
                 </settings:DetailField>
                 <settings:DetailField Label="{l:Loc Key=Common_Https}">

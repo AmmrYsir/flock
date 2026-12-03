@@ -14,14 +14,22 @@ const (
 	TypePHP  = "php"  // served by PHP: FastCGI or FrankenPHP (see Site.Server)
 	TypeNode = "node" // a Node.js app whose dev server Flock runs
 	TypeRust = "rust" // a Laravel for Rust app whose dev processes (`laravel dev`) Flock runs
+	TypeGo   = "go"   // a Laravel for Go app, run the same way
 )
 
-// validType reports whether t is a site type.
-func validType(t string) bool { return t == TypePHP || t == TypeNode || t == TypeRust }
+// Types are the site types, as they are named in messages.
+const Types = "php, node, rust or go"
 
-// DevServer reports whether the site is served by a dev server Flock runs (a Node.js or a Rust
+// validType reports whether t is a site type.
+func validType(t string) bool { return t == TypePHP || t == TypeNode || t == TypeRust || t == TypeGo }
+
+// DevServer reports whether the site is served by a dev server Flock runs (a Node.js, Rust or Go
 // app), rather than by PHP.
-func (s Site) DevServer() bool { return s.Kind() == TypeNode || s.Kind() == TypeRust }
+func (s Site) DevServer() bool { return s.Kind() == TypeNode || s.LaravelDev() }
+
+// LaravelDev reports whether the site is a compiled Laravel app (Laravel for Rust or for Go),
+// whose dev server is `laravel dev`: its own web server, a queue worker and Vite.
+func (s Site) LaravelDev() bool { return s.Kind() == TypeRust || s.Kind() == TypeGo }
 
 // Kind is the site's type, TypePHP for sites stored before types existed.
 func (s Site) Kind() string {
@@ -31,13 +39,15 @@ func (s Site) Kind() string {
 	return s.Type
 }
 
-// TypeName is how a site type is shown: "PHP", "Node.js", "Rust".
+// TypeName is how a site type is shown: "PHP", "Node.js", "Rust", "Go".
 func TypeName(t string) string {
 	switch t {
 	case TypeNode:
 		return "Node.js"
 	case TypeRust:
 		return "Rust"
+	case TypeGo:
+		return "Go"
 	}
 	return "PHP"
 }
@@ -47,7 +57,7 @@ func TypeName(t string) string {
 // switching back.
 func (c *Config) SetType(site *Site, t string) error {
 	if !validType(t) {
-		return fmt.Errorf("unknown site type %q (php, node or rust)", t)
+		return fmt.Errorf("unknown site type %q (%s)", t, Types)
 	}
 	if site.IsWorktree() {
 		return fmt.Errorf("%s is a git worktree of %s and uses its type — change it on %s", site.Name, site.Parent, site.Parent)
@@ -95,13 +105,53 @@ func IsLaravelRust(dir string) bool {
 	return false
 }
 
-// DetectType tells what the project in dir is: TypeRust for a Laravel for Rust app (it has a
-// package.json with a dev script too, so it's told first), TypeNode for a Node.js app (a
-// package.json with a dev script, and nothing of PHP's), else TypePHP. A PHP app's package.json
-// (Vite's, in Laravel) doesn't make it a Node.js app.
+// laravelGoModule is the module a Laravel for Go app requires.
+const laravelGoModule = "go.laravel.com"
+
+// IsLaravelGo reports whether the project in dir is a Laravel for Go app: its go.mod requires
+// go.laravel.com itself, in a require line or block. An indirect requirement (another module's)
+// and the name in a replace or exclude don't count.
+func IsLaravelGo(dir string) bool {
+	data, err := os.ReadFile(filepath.Join(dir, "go.mod"))
+	if err != nil {
+		return false
+	}
+	block := false
+	for _, line := range strings.Split(string(data), "\n") {
+		line, comment, _ := strings.Cut(line, "//")
+		fields := strings.Fields(line)
+		switch {
+		case len(fields) == 0:
+			continue
+		case block && fields[0] == ")":
+			block = false
+			continue
+		case block:
+		case fields[0] == "require(" || (fields[0] == "require" && len(fields) > 1 && fields[1] == "("):
+			block = true
+			continue
+		case fields[0] == "require":
+			fields = fields[1:]
+		default:
+			continue
+		}
+		if len(fields) > 0 && strings.Trim(fields[0], "\"`") == laravelGoModule && !strings.Contains(comment, "indirect") {
+			return true
+		}
+	}
+	return false
+}
+
+// DetectType tells what the project in dir is: TypeRust for a Laravel for Rust app and TypeGo for
+// a Laravel for Go app (they have a package.json with a dev script too, so they're told first),
+// TypeNode for a Node.js app (a package.json with a dev script, and nothing of PHP's), else
+// TypePHP. A PHP app's package.json (Vite's, in Laravel) doesn't make it a Node.js app.
 func DetectType(dir string) string {
 	if IsLaravelRust(dir) {
 		return TypeRust
+	}
+	if IsLaravelGo(dir) {
+		return TypeGo
 	}
 	for _, f := range phpMarkers {
 		if _, err := os.Stat(filepath.Join(dir, f)); err == nil {

@@ -23,8 +23,8 @@ import (
 
 // A Node.js site's dev server (`npm run dev`) runs from the site's first request on: the web server
 // tells the daemon of every request (see web.WakeFunc), which starts the server when it doesn't run.
-// A Laravel for Rust site is run the same way, with `laravel dev` (its web server, queue worker and
-// Vite) as the dev server: what is named node here holds for both.
+// A Laravel for Rust or for Go site is run the same way, with `laravel dev` (its web server, queue
+// worker and Vite) as the dev server: what is named node here holds for all three.
 
 // Node.js sites get a loopback port from this range: the one their name hashes to while it's
 // free, so a site keeps its port across restarts without it being stored.
@@ -36,21 +36,21 @@ const (
 // nodeCommand runs the project's dev script; npm passes what follows -- to it.
 const nodeCommand = "npm run dev -- --port "
 
-// rustCommand runs a Laravel for Rust app's development processes: its web server (rebuilt and
-// restarted when the code changes), a queue worker and Vite. The web server takes its address
+// laravelDev runs a Laravel for Rust or for Go app's development processes: its web server (rebuilt
+// and restarted when the code changes), a queue worker and Vite. The web server takes its address
 // from SERVER_HOST and SERVER_PORT.
-const rustCommand = "laravel dev"
+const laravelDev = "laravel dev"
 
-// rustShell is what Flock runs for rustCommand: the app is built first, by a cargo of its own
+// rustShell is what Flock runs for a Rust app's laravelDev: the app is built first, by a cargo of its own
 // whose output says how far the build is (laravel dev's two builds, the server's and the quiet
 // queue worker's, wait for each other, so either may be the one that compiles, unseen). The lines
 // Flock prints mark where a run and its laravel dev begin in the log (see rustBuild). A failed
 // build goes on to laravel dev all the same: it rebuilds when the code changes.
 func rustShell() string {
 	if runtime.GOOS == "windows" {
-		return "echo " + rustBuildMarker + "& cargo build& echo " + rustStartMarker + "& " + rustCommand
+		return "echo " + rustBuildMarker + "& cargo build& echo " + rustStartMarker + "& " + laravelDev
 	}
-	return "echo '" + rustBuildMarker + "'; cargo build; echo '" + rustStartMarker + "'; " + rustCommand
+	return "echo '" + rustBuildMarker + "'; cargo build; echo '" + rustStartMarker + "'; " + laravelDev
 }
 
 // A dev server goes back to sleep once nothing has used it for nodeIdle: no request and no open
@@ -91,10 +91,11 @@ func (r *nodeRuns) wake(site string) bool {
 	return asleep
 }
 
-// devProcess is the name of a site's dev server and of its log: node-<site>, or rust-<site>.
+// devProcess is the name of a site's dev server and of its log: node-<site>, rust-<site> or
+// go-<site> (see devKind).
 func devProcess(site config.Site) string {
-	if site.Kind() == config.TypeRust {
-		return "rust-" + site.Name
+	if site.LaravelDev() {
+		return site.Kind() + "-" + site.Name
 	}
 	return "node-" + site.Name
 }
@@ -140,21 +141,25 @@ func (d *daemon) nodePort(site string, taken map[int]bool) int {
 // nodeSpec is a Node.js site's dev server, on the Node.js version the site uses (node). Its whole
 // tree is stopped with it: npm's child holds the port. The shims on PATH pick that version for npm.
 //
-// A Rust site's is `laravel dev` instead, told its address through the environment, which wins
+// A Rust or Go site's is `laravel dev` instead, told its address through the environment, which wins
 // over the project's .env: origin (the URL the site is served at) is its APP_URL, so the app's
 // URLs and Vite's allowed origins are the site's.
 func (d *daemon) nodeSpec(cfg *config.Config, site config.Site, port int, node, origin string) supervisor.Spec {
 	d.mu.Lock()
 	restart := d.restarts[site.Name]
 	d.mu.Unlock()
-	if site.Kind() == config.TypeRust {
+	if site.LaravelDev() {
+		shell := rustShell()
+		if site.Kind() == config.TypeGo {
+			shell = goShell()
+		}
 		env := d.commandEnv([]string{cfg.Domain(site)}, "")
 		env = append(env, "SERVER_HOST=127.0.0.1", "SERVER_PORT="+strconv.Itoa(port), "APP_URL="+origin, "FLOCK_NODE="+node)
 		if restart > 0 {
 			env = append(env, "FLOCK_RESTART="+strconv.Itoa(restart))
 		}
 		return supervisor.Spec{
-			Name: devProcess(site), Shell: rustShell(), Dir: site.Path, Tree: true, Env: env,
+			Name: devProcess(site), Shell: shell, Dir: site.Path, Tree: true, Env: env,
 			LogFile: filepath.Join(d.root, "log", devProcess(site)+".log"),
 		}
 	}
@@ -231,11 +236,12 @@ func (d *daemon) wakeNode(site string) (web.Waking, func()) {
 		r.mu.Unlock()
 		return web.Waking{}, nil
 	}
-	rustSite := strings.HasPrefix(spec.Name, "rust-")
-	// While Flock installs Rust and the Laravel CLI, there is nothing to start the app with yet.
-	if seconds, installing := d.rustInstalling(); rustSite && installing {
+	kind := devKind(spec.Name)
+	compiled := kind != config.TypeNode
+	// While Flock installs Rust or Go and the Laravel CLI, there is nothing to start the app with yet.
+	if seconds, installing := d.toolsInstalling(kind); compiled && installing {
 		r.mu.Unlock()
-		return web.Waking{State: api.NodeStarting, Phase: web.PhaseInstalling, Elapsed: seconds}, nil
+		return web.Waking{State: api.NodeStarting, Kind: kind, Phase: web.PhaseInstalling, Elapsed: seconds}, nil
 	}
 	asleep := r.wake(site)
 	r.open[site]++
@@ -255,8 +261,8 @@ func (d *daemon) wakeNode(site string) (web.Waking, func()) {
 		return web.Waking{State: api.NodeStarting}, done
 	}
 	state, problem := d.nodeState(site, false)
-	waking := web.Waking{State: state, Problem: problem}
-	if rustSite && state == api.NodeStarting {
+	waking := web.Waking{State: state, Problem: problem, Kind: kind}
+	if compiled && state == api.NodeStarting {
 		d.rustWaking(site, spec, &waking)
 	}
 	return waking, done
@@ -411,8 +417,8 @@ func (d *daemon) liveNodeSites(sites []api.SiteStatus) {
 	}
 }
 
-// nodeSiteProblem is what keeps a Node.js site from starting, found on reload (a Rust site has
-// rustSiteProblem).
+// nodeSiteProblem is what keeps a Node.js site from starting, found on reload (a Rust or Go site's
+// is found by devSiteProblem).
 func nodeSiteProblem(site config.Site) string {
 	if runningAsRoot() {
 		return "Flock runs as root here, and doesn't run a project's dev server with root's rights"
