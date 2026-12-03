@@ -25,6 +25,8 @@ type Type interface {
 	// Detect reports whether the project in dir is of the type (see Detect for the order the types
 	// are asked in).
 	Detect(dir string) bool
+	// Share is how a site of the type is shared.
+	Share() SharePlan
 }
 
 // all are the types, in the order they are named in messages. A new type is added here and in

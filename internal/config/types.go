@@ -24,10 +24,6 @@ func (s Site) DevServer() bool {
 	return ok
 }
 
-// LaravelDev reports whether the site is a compiled Laravel app (Laravel for Rust or for Go),
-// whose dev server is `laravel dev`: its own web server, a queue worker and Vite.
-func (s Site) LaravelDev() bool { return s.Kind() == TypeRust || s.Kind() == TypeGo }
-
 // Kind is the site's type, TypePHP for sites stored before types existed.
 func (s Site) Kind() string {
 	if s.Type == "" {

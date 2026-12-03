@@ -43,3 +43,7 @@ func nodeModulesHint(dir string) string {
 	}
 	return ""
 }
+
+// Share is the app's own server, never Vite's: like a PHP site's visitors, they get the build. The
+// app has no config cache; what debug mode adds for it, a failure's page, is replaced.
+func (laravelApp) Share() SharePlan { return SharePlan{Target: ShareApp, Public: "public"} }

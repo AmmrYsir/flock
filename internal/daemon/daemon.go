@@ -748,8 +748,8 @@ func (d *daemon) reload() error {
 			}
 			status.URL = scheme + "://" + domain + portSuffix(scheme, cfg)
 			sh := shareable{node: ws.Proxy, domain: domain, origin: scheme + "://" + domain + portSuffix(scheme, cfg)}
-			if site.LaravelDev() {
-				sh.public = filepath.Join(site.Path, "public")
+			if public := dev.Share().Public; public != "" {
+				sh.public = filepath.Join(site.Path, public)
 			}
 			shareables[site.Name] = sh
 			webSites = append(webSites, ws)

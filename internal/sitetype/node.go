@@ -66,3 +66,9 @@ func (nodeType) Problem(run Run) string {
 }
 
 func (nodeType) ExitHint(dir string) string { return nodeModulesHint(dir) }
+
+// Share is the dev server: a Node.js app has no other.
+func (nodeType) Share() SharePlan {
+	return SharePlan{Target: ShareDevServer,
+		Warning: "Visitors reach the app's dev server, so they see its error overlay and source maps when something breaks."}
+}

@@ -23,3 +23,6 @@ func (phpType) Detect(dir string) bool {
 	}
 	return false
 }
+
+// Share is the app itself. Laravel's cached config fixes its debug setting.
+func (phpType) Share() SharePlan { return SharePlan{Target: ShareApp, ConfigCache: true} }
