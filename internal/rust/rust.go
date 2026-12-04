@@ -57,14 +57,24 @@ func Dir(root, pkg string) string { return filepath.Join(root, pkg) }
 const Current = "current"
 
 // LinkCurrent points <root>/<pkg>/current at the installed version of a package, and does nothing
-// when there is none.
+// when there is none. An install by another process (a shim's beside the daemon's) can replace
+// that version meanwhile: the link is made again when what it points at is gone.
 func LinkCurrent(root, pkg string) error {
-	version := Installed(root, pkg)
-	if version == "" {
-		return nil
-	}
 	dir := Dir(root, pkg)
-	return fsutil.LinkDir(filepath.Join(dir, version), filepath.Join(dir, Current))
+	for range 3 {
+		version := Installed(root, pkg)
+		if version == "" {
+			return nil
+		}
+		target := filepath.Join(dir, version)
+		if err := fsutil.LinkDir(target, filepath.Join(dir, Current)); err != nil {
+			return err
+		}
+		if _, err := os.Stat(target); err == nil {
+			return nil
+		}
+	}
+	return nil
 }
 
 // Installed is the newest installed version of a package, "" when there is none.

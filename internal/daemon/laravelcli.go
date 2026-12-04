@@ -50,7 +50,7 @@ func (d *daemon) ensureLaravelCLI() {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 		defer cancel()
-		_, err := (&rust.Installer{Root: d.root, Catalog: d.binaries}).Install(ctx, rust.CLI)
+		installed, err := (&rust.Installer{Root: d.root, Catalog: d.binaries}).Install(ctx, rust.CLI)
 		l.mu.Lock()
 		l.running = false
 		if err != nil {
@@ -63,8 +63,11 @@ func (d *daemon) ensureLaravelCLI() {
 		if err == nil {
 			// A Rust site waiting for it loses its problem.
 			_ = d.reload()
-			// A manifest that changed meanwhile was passed over while this install ran.
-			d.ensureLaravelCLI()
+			// A manifest that changed meanwhile was passed over while this install ran. Only then:
+			// an older version that couldn't be removed would otherwise be installed over and over.
+			if latest, ok := rust.Latest(d.binaries.Manifest(), rust.CLI); ok && latest.Version != installed {
+				d.ensureLaravelCLI()
+			}
 		}
 	}()
 }
