@@ -82,6 +82,7 @@ func TestTheCurrentLinkFollowsTheInstalledVersion(t *testing.T) {
 
 	for _, version := range []string{"1.27.3", "1.27.4", "1.27.4"} {
 		touch(t, filepath.Join(root, "go", version, "bin", exe("go")))
+		touch(t, filepath.Join(root, "go", version, "is-"+version))
 		if err := LinkCurrent(root, "go"); err != nil {
 			t.Fatal(err)
 		}
@@ -89,12 +90,9 @@ func TestTheCurrentLinkFollowsTheInstalledVersion(t *testing.T) {
 		if v := Installed(root, "go"); v != version {
 			t.Fatalf("installed Go: %q, want %q", v, version)
 		}
-		if _, err := os.Stat(filepath.Join(root, "go", Current, "bin", exe("go"))); err != nil {
-			t.Fatalf("go through the link after %s: %v", version, err)
-		}
-		want, _ := filepath.EvalSymlinks(filepath.Join(root, "go", version))
-		if got, _ := filepath.EvalSymlinks(filepath.Join(root, "go", Current)); got != want {
-			t.Fatalf("current points at %q, want %q", got, want)
+		// Read through the link, which is a junction on Windows: only this version has the file.
+		if _, err := os.Stat(filepath.Join(root, "go", Current, "is-"+version)); err != nil {
+			t.Fatalf("current doesn't point at %s: %v", version, err)
 		}
 	}
 }
