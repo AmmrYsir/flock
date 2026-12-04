@@ -1467,7 +1467,7 @@ msgstr "Default ({tool} {version})"
 msgid "sites.dev_server"
 msgstr "Dev server"
 
-#. A Rust site's dev server; laravel dev is a command
+#. A Rust or Go site's dev server; laravel dev is a command
 msgid "sites.dev_server_footnote_rust"
 msgstr "Flock builds the app and runs laravel dev when the site is visited, and stops it after 30 minutes without visits."
 
@@ -1916,7 +1916,7 @@ msgstr "tenant1, a.b or {site}-2.{tld}"
 msgid "sites.tool_version_is_set_for"
 msgstr "{tool} {version} is set for this site on this machine (isolated)."
 
-#. A site's type: PHP, Node.js or Rust
+#. A site's type: PHP, Node.js, Rust or Go
 msgid "sites.type"
 msgstr "Type"
 

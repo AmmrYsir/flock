@@ -609,9 +609,9 @@ struct SitesPane: View {
                         get: { site.type },
                         set: { type in Task { await store.perform { _ = try await $0.updateSite(site.name, SiteChange(type: type.rawValue)) } } }
                     )) {
-                        Text("common.php").tag(Status.SiteType.php)
-                        Text("common.nodejs").tag(Status.SiteType.node)
-                        Text("common.rust").tag(Status.SiteType.rust)
+                        ForEach(model.status?.siteTypes ?? []) { type in
+                            Text(verbatim: type.name).tag(type.key)
+                        }
                     }
                     .labelsHidden()
                     .fixedSize()
@@ -696,7 +696,7 @@ struct SitesPane: View {
             }
 
             if site.hasDevServer {
-                NodeDevServerSection(site: site)
+                DevServerSection(site: site)
             } else {
                 section("sites.server") {
                     serverFields(site)

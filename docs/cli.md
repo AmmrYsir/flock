@@ -33,7 +33,7 @@ In scripts, `flock install` and `flock uninstall` exit with `0` when they're don
 | `flock link [name] [--php 8.4] [--secure] [--domain <domain>]` | Serve the current directory as `<name>.test`, or as `--domain` |
 | `flock unlink [name]` | Remove a linked site |
 | `flock sites` | List linked and parked sites, and proxies |
-| `flock type <php\|node\|rust> [site]` | Serve a site as a PHP site, or as a Node.js or Rust app, whose dev server Flock runs |
+| `flock type <php\|node\|rust\|go> [site]` | Serve a site as a PHP site, or as a Node.js, Rust or Go app, whose dev server Flock runs |
 | `flock proxy <name> <port\|host:port\|url> [--secure] [--command <cmd>] [--dir <dir>] [--stop-command <cmd>]` | Proxy `<name>.test` to a local service, e.g. a dashboard or a Docker container; with `--command`, Flock can start and stop its server |
 | `flock unproxy <name>` | Stop serving a proxy |
 | `flock proxies` | List proxies |
@@ -65,6 +65,8 @@ In scripts, `flock install` and `flock uninstall` exit with `0` when they're don
 | `flock node default <major>` | Set the default Node.js version |
 | `flock rust install` | Install Rust and the Laravel CLI, or update them to the newest release (Flock installs both by itself: the Laravel CLI with Flock, Rust when a Rust app first needs it) |
 | `flock rust list` | Show the Rust and Laravel CLI the commands run |
+| `flock go install` | Install Go and the Laravel CLI, or update them to the newest release (Flock installs both by itself: the Laravel CLI with Flock, Go when a Go app first needs it) |
+| `flock go list` | Show the Go and Laravel CLI the commands run |
 | `flock isolate <php\|node> <version> [--site <site>]` | Use a version for this site, on this machine only |
 | `flock unisolate <php\|node> [--site <site>]` | Remove an isolation |
 | `flock isolated` | List every site's versions and where they come from |

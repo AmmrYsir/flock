@@ -2109,28 +2109,6 @@
         }
       }
     },
-    "common.rust" : {
-      "localizations" : {
-        "cs" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rust"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rust"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rust"
-          }
-        }
-      }
-    },
     "common.save" : {
       "localizations" : {
         "cs" : {
@@ -15502,7 +15480,7 @@
       }
     },
     "sites.type" : {
-      "comment" : "A site's type: PHP, Node.js or Rust",
+      "comment" : "A site's type: PHP, Node.js, Rust or Go",
       "localizations" : {
         "cs" : {
           "stringUnit" : {
