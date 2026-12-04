@@ -63,6 +63,8 @@ func (d *daemon) ensureLaravelCLI() {
 		if err == nil {
 			// A Rust site waiting for it loses its problem.
 			_ = d.reload()
+			// A manifest that changed meanwhile was passed over while this install ran.
+			d.ensureLaravelCLI()
 		}
 	}()
 }

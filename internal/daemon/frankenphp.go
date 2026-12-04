@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"runtime"
 	"strings"
+	"time"
 
 	"flock/internal/api"
 	"flock/internal/binaries"
@@ -98,6 +99,8 @@ func (d *daemon) RestartSite(name string) error {
 	if node {
 		d.dev.mu.Lock()
 		d.dev.wake(name)
+		// The build page counts from this start, not from when the site first woke.
+		d.dev.started[name] = time.Now()
 		d.dev.mu.Unlock()
 	}
 	return d.reload()

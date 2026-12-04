@@ -38,10 +38,10 @@ func (rustType) Detect(dir string) bool {
 	for _, line := range strings.Split(string(data), "\n") {
 		if m := cargoTable.FindStringSubmatch(line); m != nil {
 			table := strings.NewReplacer(`"`, "", "'", "", " ", "").Replace(m[1])
-			if table == "dependencies."+laravelRustCrate || strings.HasSuffix(table, ".dependencies."+laravelRustCrate) {
+			if deps, ok := strings.CutSuffix(table, "."+laravelRustCrate); ok && cargoDependencies(deps) {
 				return true
 			}
-			dependencies = table == "dependencies" || strings.HasSuffix(table, ".dependencies")
+			dependencies = cargoDependencies(table)
 			continue
 		}
 		if m := cargoKey.FindStringSubmatch(line); dependencies && m != nil && m[1] == laravelRustCrate {
@@ -49,6 +49,14 @@ func (rustType) Detect(dir string) bool {
 		}
 	}
 	return false
+}
+
+// cargoDependencies reports whether a Cargo.toml table lists dependencies: the package's, the
+// workspace's or a target's. A table that only ends the same way ([package.metadata.dependencies])
+// doesn't.
+func cargoDependencies(table string) bool {
+	return table == "dependencies" || table == "workspace.dependencies" ||
+		strings.HasPrefix(table, "target.") && strings.HasSuffix(table, ".dependencies")
 }
 
 func (rustType) App() string { return "Laravel for Rust app" }
