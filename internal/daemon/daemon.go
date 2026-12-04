@@ -26,6 +26,7 @@ import (
 	"flock/internal/dns"
 	"flock/internal/dumps"
 	"flock/internal/frankenphp"
+	"flock/internal/golang"
 	"flock/internal/hosts"
 	"flock/internal/mail"
 	"flock/internal/node"
@@ -36,6 +37,7 @@ import (
 	"flock/internal/postgres"
 	"flock/internal/project"
 	"flock/internal/reverb"
+	"flock/internal/rust"
 	"flock/internal/share"
 	"flock/internal/sitetype"
 	"flock/internal/supervisor"
@@ -340,6 +342,10 @@ func Run(ctx context.Context, cfg Config) error {
 	// The Laravel CLI comes with Flock too, and is kept at the newest the channel has.
 	d.binaries.OnChange(d.ensureLaravelCLI)
 	d.ensureLaravelCLI()
+	// Toolchains installed before their current link existed get it.
+	for _, pkg := range []string{rust.Toolchain, rust.CLI, golang.Toolchain} {
+		_ = rust.LinkCurrent(d.root, pkg)
+	}
 
 	ln, err := net.Listen("unix", socket)
 	if err != nil {

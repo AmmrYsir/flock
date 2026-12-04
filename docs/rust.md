@@ -76,6 +76,8 @@ flock rust list          # what the commands run
 
 Flock updates the Laravel CLI by itself when a new release is out. Rust stays at the version it was installed with until you run `flock rust install`.
 
+An editor that asks where Rust is (the toolchain) can be given the `rust/current` folder in [Flock's data folder](configuration.md): it is always the Rust Flock installed, whatever its version.
+
 If you have Rust already, installed with rustup, Flock uses yours and installs only the Laravel CLI.
 
 ## Windows: Smart App Control

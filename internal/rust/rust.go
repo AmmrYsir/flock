@@ -21,6 +21,7 @@ import (
 	"strings"
 
 	"flock/internal/binaries"
+	"flock/internal/fsutil"
 )
 
 // The packages' names in the binaries manifest.
@@ -51,6 +52,21 @@ func name(pkg string) string {
 // Dir is where a package's versions are installed.
 func Dir(root, pkg string) string { return filepath.Join(root, pkg) }
 
+// Current is the name of the link beside a package's version that points at it: <root>/go/current
+// is the installed Go whatever its version, a path an editor's settings can keep (its GOROOT).
+const Current = "current"
+
+// LinkCurrent points <root>/<pkg>/current at the installed version of a package, and does nothing
+// when there is none.
+func LinkCurrent(root, pkg string) error {
+	version := Installed(root, pkg)
+	if version == "" {
+		return nil
+	}
+	dir := Dir(root, pkg)
+	return fsutil.LinkDir(filepath.Join(dir, version), filepath.Join(dir, Current))
+}
+
 // Installed is the newest installed version of a package, "" when there is none.
 func Installed(root, pkg string) string {
 	entries, err := os.ReadDir(Dir(root, pkg))
@@ -59,7 +75,7 @@ func Installed(root, pkg string) string {
 	}
 	newest := ""
 	for _, e := range entries {
-		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
+		if !e.IsDir() || e.Name() == Current || strings.HasPrefix(e.Name(), ".") {
 			continue
 		}
 		if newest == "" || binaries.CompareVersions(e.Name(), newest) > 0 {
@@ -147,6 +163,7 @@ func (i *Installer) Install(ctx context.Context, pkg string) (string, error) {
 	dir := Dir(i.Root, pkg)
 	dest := filepath.Join(dir, release.Version)
 	if _, err := os.Stat(dest); err == nil {
+		_ = LinkCurrent(i.Root, pkg)
 		return release.Version, nil
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -169,14 +186,18 @@ func (i *Installer) Install(ctx context.Context, pkg string) (string, error) {
 	if err := os.Rename(unpacked, dest); err != nil {
 		// Another install of this release (the daemon's and a shim's at once) put it there first.
 		if _, statErr := os.Stat(dest); statErr == nil {
+			_ = LinkCurrent(i.Root, pkg)
 			return release.Version, nil
 		}
 		return "", err
 	}
+	// The link moves to the new version before the old one goes. A link that can't be made doesn't
+	// fail the install: nothing of Flock's goes through it.
+	_ = fsutil.LinkDir(dest, filepath.Join(dir, Current))
 	// One version of each: the older ones go.
 	if entries, err := os.ReadDir(dir); err == nil {
 		for _, e := range entries {
-			if e.IsDir() && e.Name() != release.Version && !strings.HasPrefix(e.Name(), ".") {
+			if e.IsDir() && e.Name() != release.Version && e.Name() != Current && !strings.HasPrefix(e.Name(), ".") {
 				_ = os.RemoveAll(filepath.Join(dir, e.Name()))
 			}
 		}

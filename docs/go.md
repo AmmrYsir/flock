@@ -76,6 +76,8 @@ flock go list            # what the commands run
 
 Flock updates the Laravel CLI by itself when a new release is out. Go stays at the version it was installed with until you run `flock go install`. An app whose `go.mod` asks for a newer Go still builds: Go downloads that version for it.
 
+An editor that asks where Go is (its `GOROOT`) can be given the `go/current` folder in [Flock's data folder](configuration.md): it is always the Go Flock installed, whatever its version.
+
 If you have Go already, Flock uses yours and installs only the Laravel CLI.
 
 ## Windows: Smart App Control
