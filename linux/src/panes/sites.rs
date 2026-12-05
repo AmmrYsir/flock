@@ -600,7 +600,7 @@ impl Inner {
         let ended = Rc::new(Cell::new(false));
         {
             let (name, ended) = (name.clone(), ended.clone());
-            dialog.choose(Some(&self.stack), gio::Cancellable::NONE, move |_| {
+            dialog.clone().choose(Some(&self.stack), gio::Cancellable::NONE, move |_| {
                 if ended.replace(true) {
                     return;
                 }

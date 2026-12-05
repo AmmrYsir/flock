@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"flock/internal/config"
+	"flock/internal/golang"
 	"flock/internal/php"
 	"flock/internal/rust"
 )
@@ -518,7 +519,13 @@ func TestDownloadsNamesAMissingToolchain(t *testing.T) {
 		}
 		return tmpl
 	}
-	// No toolchain of Flock's in root, and none of the user's on an empty PATH.
+	// No toolchain of Flock's in root, and none of the user's: an empty PATH, and none of the
+	// places a toolchain of their own is looked for besides (a CI runner has both installed).
+	t.Setenv("CARGO_HOME", t.TempDir())
+	t.Setenv("GOROOT", "")
+	usual := golang.UsualDirs
+	t.Cleanup(func() { golang.UsualDirs = usual })
+	golang.UsualDirs = nil
 	for key, want := range map[string]string{"laravel": "", "wordpress": "", "empty": "", "laravel-rust": "Rust", "laravel-go": "Go"} {
 		if got := strings.Join(Downloads(find(key), root, ""), ","); got != want {
 			t.Fatalf("Downloads(%s) = %q, want %q", key, got, want)
