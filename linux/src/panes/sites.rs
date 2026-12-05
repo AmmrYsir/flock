@@ -29,7 +29,7 @@ use super::worktree_job;
 use super::{Data, Pane};
 use crate::api::{
     AppTemplate, Branches, Client, Config, CreateAppRequest, Error, ExtensionReport, PhpExtension, ProxyChange, ProxyCommand,
-    ProxyCommandChange, ProxyStatus, ShareStatus, SiteChange, SiteNodeServer, SiteReverb, SiteStatus, Status, WorktreeStatus,
+    ProxyCommandChange, ProxyStatus, ShareStatus, SiteChange, SiteDevServer, SiteReverb, SiteStatus, Status, WorktreeStatus,
 };
 use crate::i18n::{self, tr, tr_noop, trn};
 use crate::links::{self, Link};
@@ -39,7 +39,6 @@ use crate::prefs;
 use crate::ui;
 
 /// The site types (the API's values), in the order of the type picker's rows.
-const SITE_KINDS: [&str; 3] = ["php", "node", "rust"];
 
 #[derive(Clone)]
 pub struct SitesPane(Rc<Inner>);
@@ -700,7 +699,7 @@ impl Inner {
         groups.push(self.site_group(site, &status).upcast());
         groups.push(self.share_group(site).upcast());
         groups.push(self.versions_group(site, &config).upcast());
-        if let Some(server) = site.node_server.as_ref().filter(|_| site.has_dev_server()) {
+        if let Some(server) = site.dev_server.as_ref().filter(|_| site.has_dev_server()) {
             groups.push(self.dev_server_group(site, server).upcast());
             groups.push(self.output.show(&server.log, server.live()));
         } else {
@@ -777,15 +776,19 @@ impl Inner {
 
     fn site_group(self: &Rc<Self>, site: &SiteStatus, status: &Status) -> adw::PreferencesGroup {
         let group = group(tr!("sites.site"), if site.has_dev_server() { "" } else { tr!("sites.document_root_is_the_folder") });
+        // The types the daemon lists, in its order.
+        let types = &status.site_types;
+        let names: Vec<&str> = types.iter().map(|t| t.name.as_str()).collect();
         let kind = adw::ComboRow::builder()
             .title(tr!("sites.type"))
-            .model(&gtk::StringList::new(&["PHP", "Node.js", "Rust"]))
-            .selected(SITE_KINDS.iter().position(|kind| *kind == site.kind).unwrap_or(0) as u32)
+            .model(&gtk::StringList::new(&names))
+            .selected(types.iter().position(|t| t.key == site.kind).unwrap_or(0) as u32)
             .build();
         let (this, name) = (self.clone(), site.name.clone());
+        let keys: Vec<String> = types.iter().map(|t| t.key.clone()).collect();
         kind.connect_selected_notify(move |row| {
-            let kind = SITE_KINDS.get(row.selected() as usize).copied().unwrap_or("php");
-            this.change(&name, SiteChange { kind: Some(kind.to_owned()), ..Default::default() });
+            let kind = keys.get(row.selected() as usize).cloned().unwrap_or_else(|| "php".to_owned());
+            this.change(&name, SiteChange { kind: Some(kind), ..Default::default() });
         });
         group.add(&kind);
 
@@ -1371,8 +1374,8 @@ impl Inner {
     }
 
     /// A Node.js site's dev server: its state with Start, Stop and Restart, and the command it runs.
-    fn dev_server_group(self: &Rc<Self>, site: &SiteStatus, server: &SiteNodeServer) -> adw::PreferencesGroup {
-        let footnote = if site.kind == "rust" { tr!("sites.dev_server_footnote_rust") } else { tr!("sites.flock_runs_the_projects_dev") };
+    fn dev_server_group(self: &Rc<Self>, site: &SiteStatus, server: &SiteDevServer) -> adw::PreferencesGroup {
+        let footnote = if server.builds { tr!("sites.dev_server_footnote_rust") } else { tr!("sites.flock_runs_the_projects_dev") };
         let group = group(tr!("sites.server"), footnote);
         let mut subtitle = server.text();
         if let Some(note) = server.note() {
@@ -1696,7 +1699,7 @@ impl Inner {
     fn render_worktree(self: &Rc<Self>, site: &SiteStatus) {
         let mut groups: Vec<gtk::Widget> = vec![self.worktree_header(site).upcast(), self.worktree_info(site).upcast()];
         // A Node.js site's worktree runs a dev server of its own.
-        if let Some(server) = site.node_server.as_ref().filter(|_| site.has_dev_server()) {
+        if let Some(server) = site.dev_server.as_ref().filter(|_| site.has_dev_server()) {
             groups.push(self.dev_server_group(site, server).upcast());
             groups.push(self.output.show(&server.log, server.live()));
         }
@@ -2494,7 +2497,7 @@ fn site_suffixes(site: &SiteStatus) -> Vec<gtk::Widget> {
         warning.set_tooltip_text(Some(&problem));
         widgets.push(warning.upcast());
     }
-    if let Some(server) = site.node_server.as_ref().filter(|_| site.has_dev_server()) {
+    if let Some(server) = site.dev_server.as_ref().filter(|_| site.has_dev_server()) {
         let dot = state_dot(&server.state);
         dot.set_tooltip_text(Some(&server.text()));
         widgets.push(dot.upcast());
