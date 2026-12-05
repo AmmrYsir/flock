@@ -920,3 +920,145 @@ public struct LogEntry: Decodable, Sendable, Equatable, Identifiable {
         details = try c.decodeIfPresent(String.self, forKey: .details) ?? ""
     }
 }
+
+/// A template New App offers, from GET /v1/apps/templates (api.AppTemplate): the daemon names
+/// them, so the app keeps no list of its own.
+public struct AppTemplate: Decodable, Sendable, Equatable, Identifiable {
+    /// What a creation is asked for with: "laravel-rust".
+    public var key: String
+    /// How the template is shown: "Laravel for Rust".
+    public var name: String
+    /// The key of the type of site it makes.
+    public var siteType: String
+    /// Whether it takes a running MySQL or MariaDB.
+    public var requiresDb: Bool
+    /// What its first app has Flock download before it is made, which takes a few minutes: a
+    /// toolchain that isn't installed yet ("Rust"), "" when there is nothing.
+    public var downloads: String
+
+    public var id: String { key }
+
+    public init(key: String, name: String, siteType: String = "php", requiresDb: Bool = false, downloads: String = "") {
+        self.key = key
+        self.name = name
+        self.siteType = siteType
+        self.requiresDb = requiresDb
+        self.downloads = downloads
+    }
+
+    enum CodingKeys: String, CodingKey { case key, name, siteType, requiresDb, downloads }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        key = try c.decodeIfPresent(String.self, forKey: .key) ?? ""
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? key
+        siteType = try c.decodeIfPresent(String.self, forKey: .siteType) ?? "php"
+        requiresDb = try c.decodeIfPresent(Bool.self, forKey: .requiresDb) ?? false
+        downloads = try c.decodeIfPresent(String.self, forKey: .downloads) ?? ""
+    }
+}
+
+/// The creation of an app (api.AppJob): POST /v1/apps starts it, GET /v1/apps/{name} follows it.
+public struct AppJob: Decodable, Sendable, Equatable {
+    /// The site's name, which the creation is followed and cancelled by.
+    public var name: String
+    public var path: String
+    /// "running", "done" or "failed".
+    public var state: String
+    /// What a running creation does now, in the daemon's words.
+    public var step: String
+    /// Why it failed.
+    public var error: String
+
+    public var isRunning: Bool { state == "running" }
+    public var isDone: Bool { state == "done" }
+
+    public init(name: String, path: String = "", state: String, step: String = "", error: String = "") {
+        self.name = name
+        self.path = path
+        self.state = state
+        self.step = step
+        self.error = error
+    }
+
+    enum CodingKeys: String, CodingKey { case name, path, state, step, error }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
+        path = try c.decodeIfPresent(String.self, forKey: .path) ?? ""
+        state = try c.decodeIfPresent(String.self, forKey: .state) ?? ""
+        step = try c.decodeIfPresent(String.self, forKey: .step) ?? ""
+        error = try c.decodeIfPresent(String.self, forKey: .error) ?? ""
+    }
+}
+
+/// POST /v1/apps (api.AppCreate).
+public struct CreateAppRequest: Encodable, Sendable, Equatable {
+    public var name: String
+    public var parentDir: String
+    /// A template's key.
+    public var template: String
+    /// The service of a template that takes a database, nil for the first that runs.
+    public var dbService: String?
+    public var secured: Bool
+
+    public init(
+        name: String,
+        parentDir: String,
+        template: String,
+        dbService: String? = nil,
+        secured: Bool = false
+    ) {
+        self.name = name
+        self.parentDir = parentDir
+        self.template = template
+        self.dbService = dbService
+        self.secured = secured
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case name
+        case parentDir = "parent_dir"
+        case template
+        case dbService = "db_service"
+        case secured
+    }
+
+    private static let invalidNameCharacters: Set<UnicodeScalar> = Set(#"/\:*?"<>|"#.unicodeScalars)
+    private static let reservedNames: Set<String> = [
+        "CON", "PRN", "AUX", "NUL",
+        "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+    ]
+
+    /// Hostname label matching `config.SiteName` on the daemon.
+    public static func slug(_ name: String) -> String {
+        let mapped = name.lowercased().unicodeScalars.map { s -> Character in
+            ((s >= "a" && s <= "z") || (s >= "0" && s <= "9") || s == "-") ? Character(s) : "-"
+        }
+        return String(mapped).trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+    }
+
+    /// Checks a project folder name against `apps.ValidateName` on the daemon and returns its hostname label.
+    public static func validateName(_ folder: String) -> String? {
+        if folder.isEmpty
+            || folder == "."
+            || folder == ".."
+            || folder.unicodeScalars.contains(where: { invalidNameCharacters.contains($0) })
+            || folder.trimmingCharacters(in: .whitespacesAndNewlines) != folder
+            || folder.hasSuffix(".")
+            || isReservedName(folder)
+        {
+            return nil
+        }
+        let label = slug(folder)
+        guard !label.isEmpty, label.count <= 63 else { return nil }
+        return label
+    }
+
+    private static func isReservedName(_ name: String) -> Bool {
+        let stem = name.split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? ""
+        return reservedNames.contains(stem.uppercased())
+    }
+}
