@@ -2,11 +2,14 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +17,7 @@ import (
 	"flock/internal/apps"
 	"flock/internal/config"
 	"flock/internal/php"
+	"flock/internal/rust"
 )
 
 func fakeInstalledPHP(t *testing.T, root, minor string) {
@@ -254,4 +258,62 @@ func TestCreateAppEndpoint(t *testing.T) {
 			t.Fatalf("expected created project directory to remain on disk: %v", err)
 		}
 	})
+}
+
+// A creation is cancelled through the client, as the CLI does on Ctrl+C: the cancellation is no
+// failure, and the creation ends as cancelled with nothing left of the project.
+func TestCancelAppThroughTheClient(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake Laravel CLI is a shell script")
+	}
+	root, parent := t.TempDir(), t.TempDir()
+	cli := filepath.Join(rust.Dir(root, rust.CLI), "1.0.0")
+	if err := os.MkdirAll(cli, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cli, rust.CLITool), []byte("#!/bin/sh\nmkdir \"$2\" && exec sleep 30\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// A socket's path is short.
+	dir, err := os.MkdirTemp("", "flk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	socket := filepath.Join(dir, "s")
+	listener, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewUnstartedServer(NewHandler(&fakeBackend{root: root}, ""))
+	server.Listener.Close()
+	server.Listener = listener
+	server.Start()
+	t.Cleanup(server.Close)
+
+	client, ctx := NewClient(socket), context.Background()
+	job, err := client.CreateApp(ctx, AppCreate{Name: "gone", ParentDir: parent})
+	if err != nil || job.State != apps.StateRunning {
+		t.Fatalf("CreateApp = %+v, %v", job, err)
+	}
+	if err := client.CancelApp(ctx, job.Name); err != nil {
+		t.Fatalf("CancelApp: %v", err)
+	}
+	for deadline := time.Now().Add(10 * time.Second); job.State == apps.StateRunning; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the cancelled creation didn't end")
+		}
+		if job, err = client.AppJob(ctx, job.Name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if job.State != apps.StateFailed || job.Error != "cancelled" {
+		t.Fatalf("expected a cancelled creation, got %+v", job)
+	}
+	if _, err := os.Stat(filepath.Join(parent, "gone")); !os.IsNotExist(err) {
+		t.Fatalf("expected the project to be removed, got %v", err)
+	}
+	if err := client.CancelApp(ctx, job.Name); err == nil {
+		t.Fatal("expected cancelling a creation that ended to be refused")
+	}
 }

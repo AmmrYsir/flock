@@ -107,11 +107,14 @@ func registerApps(mux *http.ServeMux, b Backend) {
 	})
 	// Cancels a creation that runs: it then fails as cancelled, and what it made is removed.
 	mux.HandleFunc("DELETE /v1/apps/{name}", func(w http.ResponseWriter, r *http.Request) {
-		if !jobs.Cancel(r.PathValue("name")) {
+		name := r.PathValue("name")
+		if !jobs.Cancel(name) {
 			writeError(w, http.StatusNotFound, errors.New("Flock isn't creating an app of this name"))
 			return
 		}
-		w.WriteHeader(http.StatusNoContent)
+		// The creation as it is now: it ends as cancelled once its template has stopped.
+		job, _ := jobs.Status(name)
+		writeJSON(w, http.StatusOK, job)
 	})
 }
 
@@ -155,5 +158,6 @@ func (c *Client) AppJob(ctx context.Context, name string) (AppJob, error) {
 
 // CancelApp cancels the creation of the app whose site has a name.
 func (c *Client) CancelApp(ctx context.Context, name string) error {
-	return c.send(ctx, http.MethodDelete, "/v1/apps/"+url.PathEscape(name), nil, nil)
+	var job AppJob
+	return c.send(ctx, http.MethodDelete, "/v1/apps/"+url.PathEscape(name), nil, &job)
 }
