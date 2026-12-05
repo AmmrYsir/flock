@@ -373,17 +373,33 @@ internal sealed partial class SitesPane : UserControl, ISettingsPane, ISiteDetai
         {
             return;
         }
+        if (templates.Count == 0)
+        {
+            await new ContentDialog
+            {
+                Title = Strings.Sites_NewAppLoadError,
+                CloseButtonText = Strings.Common_Ok,
+                DefaultButton = ContentDialogButton.Close,
+                XamlRoot = Window.XamlRoot
+            }.ShowAsync();
+            return;
+        }
         var tld = Model.Status?.Dns.Tld is { Length: > 0 } t ? t : "test";
         var hasRunningDb = Model.Status?.Extras.Any(s => s.Id is "mysql" or "mariadb" && s.Up) ?? false;
 
         var nameBox = new TextBox { Header = Strings.Sites_NewAppName, PlaceholderText = "my-app" };
+        // The daemon lists its default first.
         var templateBox = new ComboBox
         {
             Header = Strings.Sites_NewAppTemplate,
             HorizontalAlignment = HorizontalAlignment.Stretch,
-            ItemsSource = templates.Select(tmpl => new ComboBoxItem { Content = tmpl.Name, Tag = tmpl }).ToList()
+            ItemsSource = templates.Select(tmpl => new ComboBoxItem { Content = tmpl.Name, Tag = tmpl }).ToList(),
+            SelectedIndex = 0
         };
-        templateBox.SelectedIndex = Math.Max(0, templates.FindIndex(tmpl => string.Equals(tmpl.Name, "php", StringComparison.OrdinalIgnoreCase)));
+
+        // A toolchain that isn't installed yet is downloaded first, which takes minutes.
+        var downloadsHint = Ui.Caption("");
+        downloadsHint.Visibility = Visibility.Collapsed;
 
         var defaultFolder = Model.Configuration.Current?.Parked.FirstOrDefault()
             ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
@@ -391,9 +407,10 @@ internal sealed partial class SitesPane : UserControl, ISettingsPane, ISiteDetai
         var browseButton = new Button { Content = Strings.Sites_NewAppBrowse };
         var folderGroup = Ui.Column(4, Ui.Text(Strings.Sites_NewAppFolder), Ui.Row(8, folderBox, browseButton));
 
-        var dbCheck = new CheckBox { Content = Strings.Sites_NewAppDb };
+        // Only a template that takes a database asks for its service.
         var dbServiceBox = new ComboBox
         {
+            Header = Strings.Sites_NewAppDbService,
             HorizontalAlignment = HorizontalAlignment.Stretch,
             Visibility = Visibility.Collapsed,
             ItemsSource = new[]
@@ -404,13 +421,20 @@ internal sealed partial class SitesPane : UserControl, ISettingsPane, ISiteDetai
             },
             SelectedIndex = 0
         };
-        var dbHint = Ui.Caption("", Ui.Caution);
+        var dbHint = Ui.Caption(Strings.Sites_NewAppHintRequiresDb, Ui.Caution);
         dbHint.Visibility = Visibility.Collapsed;
 
         var securedCheck = new CheckBox { Content = Strings.Sites_NewAppHttps };
         var preview = Ui.Caption("");
 
-        var form = Ui.Column(12, nameBox, templateBox, folderGroup, dbCheck, dbServiceBox, dbHint, securedCheck, preview);
+        // What the creation does while it runs, and why it failed.
+        var progressText = Ui.Text(Strings.Sites_NewAppCreating);
+        var progressRow = Ui.Row(8, new ProgressRing { Width = 16, Height = 16, IsActive = true }, progressText);
+        progressRow.Visibility = Visibility.Collapsed;
+        var errorText = Ui.Text("", foreground: Ui.Caution, selectable: true);
+        errorText.Visibility = Visibility.Collapsed;
+
+        var form = Ui.Column(12, nameBox, templateBox, downloadsHint, folderGroup, dbServiceBox, dbHint, securedCheck, preview, progressRow, errorText);
         var scroller = new ScrollViewer
         {
             Content = form,
@@ -430,29 +454,24 @@ internal sealed partial class SitesPane : UserControl, ISettingsPane, ISiteDetai
             XamlRoot = Window.XamlRoot
         };
 
+        var running = false;
+        AppJob? created = null;
+
         AppTemplate SelectedTemplate() =>
-            (templateBox.SelectedItem as ComboBoxItem)?.Tag as AppTemplate ?? new AppTemplate { Name = "php" };
+            (templateBox.SelectedItem as ComboBoxItem)?.Tag as AppTemplate ?? templates[0];
 
         void SyncState()
         {
             var tmpl = SelectedTemplate();
-            if (tmpl.RequiresDb)
-            {
-                dbCheck.IsChecked = true;
-            }
-            dbCheck.IsEnabled = !tmpl.RequiresDb;
-
-            var wantsDb = dbCheck.IsChecked == true;
-            dbServiceBox.Visibility = wantsDb ? Visibility.Visible : Visibility.Collapsed;
-            dbHint.Text = tmpl.RequiresDb
-                ? Strings.Sites_NewAppHintRequiresDb
-                : Strings.Sites_NewAppHintNoDb;
-            dbHint.Visibility = wantsDb && !hasRunningDb ? Visibility.Visible : Visibility.Collapsed;
+            downloadsHint.Text = tmpl.Downloads.Length > 0 ? Localization.Format(Strings.Sites_NewAppDownloads, tmpl.Downloads) : "";
+            downloadsHint.Visibility = tmpl.Downloads.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+            dbServiceBox.Visibility = tmpl.RequiresDb ? Visibility.Visible : Visibility.Collapsed;
+            dbHint.Visibility = tmpl.RequiresDb && !hasRunningDb ? Visibility.Visible : Visibility.Collapsed;
 
             var rawName = nameBox.Text.Trim();
             var rawFolder = folderBox.Text.Trim();
             var slug = ValidateAppName(rawName);
-            dialog.IsPrimaryButtonEnabled = slug is not null && rawFolder.Length > 0;
+            dialog.IsPrimaryButtonEnabled = !running && slug is not null && rawFolder.Length > 0;
 
             var scheme = securedCheck.IsChecked == true ? "https" : "http";
             preview.Text = slug is not null && rawFolder.Length > 0
@@ -460,61 +479,120 @@ internal sealed partial class SitesPane : UserControl, ISettingsPane, ISiteDetai
                 : Localization.Format(Strings.Sites_NewAppPreviewHint, scheme, tld);
         }
 
+        // While the creation runs the form can't be changed, and says what the creation does.
+        void SetRunning(bool value)
+        {
+            running = value;
+            foreach (var control in new Control[] { nameBox, templateBox, folderBox, browseButton, dbServiceBox, securedCheck })
+            {
+                control.IsEnabled = !value;
+            }
+            progressRow.Visibility = value ? Visibility.Visible : Visibility.Collapsed;
+            SyncState();
+        }
+
         nameBox.TextChanged += (_, _) => SyncState();
         folderBox.TextChanged += (_, _) => SyncState();
         templateBox.SelectionChanged += (_, _) => SyncState();
-        foreach (var box in new[] { dbCheck, securedCheck })
-        {
-            box.Checked += (_, _) => SyncState();
-            box.Unchecked += (_, _) => SyncState();
-        }
+        securedCheck.Checked += (_, _) => SyncState();
+        securedCheck.Unchecked += (_, _) => SyncState();
         browseButton.Click += (_, _) => _ = PickFolderIntoAsync(folderBox);
         SyncState();
 
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+        using var creation = CancellationTokenSource.CreateLinkedTokenSource(token);
+        // Create keeps the dialog open: the daemon creates the app while the dialog says which step it is at. A creation that fails says why
+        // and leaves the form as it was, to try again.
+        dialog.PrimaryButtonClick += async (_, click) =>
         {
-            return;
-        }
-
-        var appName = nameBox.Text.Trim();
-        var parentDir = folderBox.Text.Trim();
-        if (ValidateAppName(appName) is not { } fallbackName || parentDir.Length == 0)
-        {
-            return;
-        }
-        var selected = SelectedTemplate();
-        var createDb = dbCheck.IsChecked == true;
-        var dbService = createDb && (dbServiceBox.SelectedItem as ComboBoxItem)?.Tag is string s && s.Length > 0 ? s : null;
-        var secured = securedCheck.IsChecked == true;
-        var targetPath = Path.Combine(parentDir, appName);
-        var existedBefore = FindCreatedSite(Model.Status, targetPath, fallbackName) is not null;
-        pendingNewApp = null;
-
-        SetNewAppBusy(true);
-        try
-        {
-            var (outcome, outcomeUnknown) = await Model.Sites.CreateAppAsync(appName, parentDir, selected.Name, createDb, dbService, secured);
-            if (ShouldSelectCreatedApp(outcome, outcomeUnknown, existedBefore))
+            click.Cancel = true;
+            var appName = nameBox.Text.Trim();
+            var parentDir = folderBox.Text.Trim();
+            if (running || ValidateAppName(appName) is null || parentDir.Length == 0)
             {
-                if (FindCreatedSite(Model.Status, targetPath, fallbackName) is { } created)
+                return;
+            }
+            var selected = SelectedTemplate();
+            var dbService = selected.RequiresDb && (dbServiceBox.SelectedItem as ComboBoxItem)?.Tag is string s && s.Length > 0 ? s : null;
+            var secured = securedCheck.IsChecked == true;
+
+            errorText.Visibility = Visibility.Collapsed;
+            progressText.Text = Strings.Sites_NewAppCreating;
+            SetRunning(true);
+            // How long the creation has run is shown with its step, so that a long step is seen to go on.
+            var began = System.Diagnostics.Stopwatch.StartNew();
+            string? failure = null;
+            try
+            {
+                var job = await Model.Sites.CreateAppAsync(appName, parentDir, selected.Key, dbService, secured,
+                    progress: step => progressText.Text = AppStepText(step.Step, began.Elapsed), token: creation.Token);
+                if (job.IsDone)
                 {
-                    pendingNewApp = null;
-                    Select(created.Name);
+                    created = job;
                 }
                 else
                 {
-                    pendingNewApp = (targetPath, fallbackName);
+                    failure = job.Error;
                 }
             }
+            catch (OperationCanceledException) when (creation.IsCancellationRequested)
+            {
+                // Cancelled with the dialog, which is closed.
+                return;
+            }
+            catch (Exception error)
+            {
+                App.Log(error);
+                failure = error.Message;
+            }
+            SetRunning(false);
+            if (created is not null)
+            {
+                dialog.Hide();
+                return;
+            }
+            errorText.Text = failure ?? "";
+            errorText.Visibility = Visibility.Visible;
+        };
+        // Cancel, Escape and leaving the pane close the dialog: a creation that runs is cancelled in the daemon, which removes what it made.
+        dialog.Closing += (_, _) =>
+        {
+            if (running)
+            {
+                creation.Cancel();
+            }
+        };
+
+        pendingNewApp = null;
+        SetNewAppBusy(true);
+        try
+        {
+            await dialog.ShowAsync();
         }
         finally
         {
             SetNewAppBusy(false);
         }
+
+        if (created is { } app)
+        {
+            if (FindCreatedSite(Model.Status, app.Path, app.Name) is { } site)
+            {
+                Select(site.Name);
+            }
+            else
+            {
+                // The status that has the new site is still on its way.
+                pendingNewApp = (app.Path, app.Name);
+            }
+        }
     }
 
-    internal static bool ShouldSelectCreatedApp(OperationOutcome outcome, bool outcomeUnknown, bool existedBefore) =>
-        outcome == OperationOutcome.Succeeded || (outcome == OperationOutcome.Failed && outcomeUnknown && !existedBefore);
+    /// <summary>A creation's step as the dialog shows it: the daemon's words, as a sentence that goes on, and how long the creation has run.</summary>
+    internal static string AppStepText(string step, TimeSpan? elapsed = null)
+    {
+        var text = step.Length == 0 ? Strings.Sites_NewAppCreating : char.ToUpperInvariant(step[0]) + step[1..] + "…";
+        return elapsed is { } time ? $"{text} {(int)time.TotalMinutes}:{time.Seconds:00}" : text;
+    }
 
     private static Status.Site? FindCreatedSite(Status? status, string path, string fallbackName) =>
         status?.Sites.FirstOrDefault(site => string.Equals(site.Path, path, StringComparison.OrdinalIgnoreCase))

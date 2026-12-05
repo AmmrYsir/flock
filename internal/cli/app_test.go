@@ -4,7 +4,9 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"context"
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -16,14 +18,26 @@ import (
 	"testing"
 
 	"flock/internal/api"
+	"flock/internal/apps"
 	"flock/internal/catalog"
 	"flock/internal/config"
 	"flock/internal/paths"
+	"flock/internal/rust"
 )
 
+// appTestEnv is a Flock home and a working folder for a test. The home is short, as the daemon's
+// socket is in it and a socket's path may not be long.
 func appTestEnv(t *testing.T) (root, dir string) {
 	t.Helper()
-	root, dir = t.TempDir(), t.TempDir()
+	root, err := os.MkdirTemp("", "flock-app-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(root) })
+	// The test's own path, as the daemon's would be: a symlinked temporary folder resolved.
+	if dir, err = filepath.EvalSymlinks(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("FLOCK_HOME", root)
 	t.Chdir(dir)
 	return root, dir
@@ -61,21 +75,59 @@ func tarGzArchive(t *testing.T, prefix string, files map[string]string) []byte {
 	return buf.Bytes()
 }
 
+// startFakeAppDaemon serves what `flock app create` asks the daemon, with the daemon's own job
+// runner: the creation's endpoints, over services as the running ones. A site is saved to the
+// config in root, as the daemon's backend does. It returns how often a site was saved, and the file
+// the fake database client writes its arguments to (it fails when dbFail).
 func startFakeAppDaemon(t *testing.T, root string, services []api.Service, dbFail bool) (*atomic.Int32, string) {
 	t.Helper()
-	var reloads atomic.Int32
-	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.Method + " " + r.URL.Path {
-		case "GET /v1/services":
-			_ = json.NewEncoder(w).Encode(services)
-		case "POST /v1/reload":
-			reloads.Add(1)
-			_ = json.NewEncoder(w).Encode(api.Status{})
-		default:
-			http.NotFound(w, r)
+	var saves atomic.Int32
+	jobs := apps.NewJobs()
+	reply := func(w http.ResponseWriter, code int, v any) {
+		w.WriteHeader(code)
+		_ = json.NewEncoder(w).Encode(v)
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /v1/apps", func(w http.ResponseWriter, r *http.Request) {
+		var body api.AppCreate
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			reply(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
 		}
+		job, err := jobs.Start(apps.CreateRequest{
+			Root: root, Name: body.Name, ParentDir: body.ParentDir, Template: body.Template,
+			DBService: body.DBService, PHP: body.PHP, Secured: body.Secured,
+			Services: func(context.Context) ([]apps.Database, error) { return api.AppsDatabases(services), nil },
+			SaveSite: func(site config.Site) error {
+				cfg, err := config.Load(root)
+				if err != nil {
+					return err
+				}
+				if err := cfg.Upsert(site); err != nil {
+					return err
+				}
+				if err := cfg.Save(root); err != nil {
+					return fmt.Errorf("applying site settings failed: %w", err)
+				}
+				saves.Add(1)
+				return nil
+			},
+		})
+		if err != nil {
+			reply(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		reply(w, http.StatusOK, job)
 	})
-	server := httptest.NewUnstartedServer(handler)
+	mux.HandleFunc("GET /v1/apps/{name}", func(w http.ResponseWriter, r *http.Request) {
+		job, ok := jobs.Status(r.PathValue("name"))
+		if !ok {
+			reply(w, http.StatusNotFound, map[string]string{"error": "no such creation"})
+			return
+		}
+		reply(w, http.StatusOK, job)
+	})
+	server := httptest.NewUnstartedServer(mux)
 	server.Listener.Close()
 	listener, err := net.Listen("unix", paths.Socket(root))
 	if err != nil {
@@ -100,7 +152,36 @@ func startFakeAppDaemon(t *testing.T, root string, services []api.Service, dbFai
 			t.Fatal(err)
 		}
 	}
-	return &reloads, argsFile
+	return &saves, argsFile
+}
+
+// noConfig fails the test when a config was written to root.
+func noConfig(t *testing.T, root string) {
+	t.Helper()
+	if _, err := os.Stat(filepath.Join(root, "config.json")); !os.IsNotExist(err) {
+		t.Fatalf("a config was written: %v", err)
+	}
+}
+
+// serveWordPress serves an archive shaped like WordPress's as apps.WordPressURL for the test, and
+// nothing but an error when broken.
+func serveWordPress(t *testing.T, broken bool) {
+	t.Helper()
+	archiveBytes := tarGzArchive(t, "wordpress/", map[string]string{
+		"index.php":            "<?php // wp",
+		"wp-config-sample.php": "<?php\ndefine( 'DB_NAME', 'database_name_here' );\ndefine( 'DB_USER', 'username_here' );\ndefine( 'DB_PASSWORD', 'password_here' );\ndefine( 'DB_HOST', 'localhost' );\n",
+	})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if broken {
+			http.Error(w, "unavailable", http.StatusBadGateway)
+			return
+		}
+		_, _ = w.Write(archiveBytes)
+	}))
+	t.Cleanup(srv.Close)
+	old := apps.WordPressURL
+	apps.WordPressURL = srv.URL + "/latest.tar.gz"
+	t.Cleanup(func() { apps.WordPressURL = old })
 }
 
 func TestAppCreate(t *testing.T) {
@@ -109,8 +190,8 @@ func TestAppCreate(t *testing.T) {
 		args []string
 		want string
 	}{
-		{name: "default", args: []string{"My App"}, want: "http://my-app.local"},
-		{name: "explicit-php", args: []string{"My App", "--type", "php", "--php", "8.3", "--secure"}, want: "https://my-app.local"},
+		{name: "empty", args: []string{"My App", "--template", "empty"}, want: "http://my-app.local"},
+		{name: "explicit-php", args: []string{"My App", "--template", "empty", "--php", "8.3", "--secure"}, want: "https://my-app.local"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root, _ := appTestEnv(t)
@@ -122,17 +203,17 @@ func TestAppCreate(t *testing.T) {
 			if err := cfg.Save(root); err != nil {
 				t.Fatal(err)
 			}
+			startFakeAppDaemon(t, root, nil, false)
 			out, err := runAppCommand(tc.args...)
 			if err != nil {
-				t.Fatal(err)
+				t.Fatalf("%v: %s", err, out)
 			}
 			path, err := filepath.Abs("My App")
 			if err != nil {
 				t.Fatal(err)
 			}
-			data, err := os.ReadFile(filepath.Join(path, "index.php"))
-			if err != nil || !strings.HasPrefix(string(data), "<?php\n") || !strings.Contains(string(data), "echo 'Hello from Flock!';") {
-				t.Fatalf("unexpected PHP entrypoint (%v): %q", err, data)
+			if entries, err := os.ReadDir(path); err != nil || len(entries) != 0 {
+				t.Fatalf("expected empty directory: %v, %v", entries, err)
 			}
 			saved, err := config.Load(root)
 			if err != nil {
@@ -145,107 +226,73 @@ func TestAppCreate(t *testing.T) {
 			if tc.name == "explicit-php" && (site.PHP != "8.3" || !site.Secured) {
 				t.Fatalf("expected isolated PHP 8.3 and secured=true, got %+v", site)
 			}
-			if !strings.Contains(out, "created "+path) || !strings.Contains(out, tc.want) || !strings.Contains(out, "daemon is not running") {
+			if !strings.Contains(out, "created "+path) || !strings.Contains(out, tc.want) ||
+				!strings.Contains(out, "has no index.php or index.html") {
 				t.Fatalf("unexpected output: %s", out)
 			}
 		})
 	}
 }
 
-func TestAppCreateBlank(t *testing.T) {
-	_, dir := appTestEnv(t)
-	out, err := runAppCommand("empty-site", "--type", "blank")
-	if err != nil {
-		t.Fatal(err)
+// The default template is Laravel, which Flock's Laravel CLI makes: the site is of the type the
+// project it left is. The CLI takes a moment, as the real one does, so its step is seen.
+func TestAppCreateLaravel(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a shell script as the Laravel CLI")
 	}
-	path := filepath.Join(dir, "empty-site")
-	if entries, err := os.ReadDir(path); err != nil || len(entries) != 0 {
-		t.Fatalf("expected empty directory: %v, %v", entries, err)
-	}
-	if !strings.Contains(out, "created "+path) || !strings.Contains(out, "has no index.php or index.html") {
-		t.Fatalf("unexpected output: %s", out)
+	for _, tc := range []struct {
+		args     []string
+		siteType string
+	}{
+		{args: []string{"My App"}, siteType: "php"},
+		{args: []string{"My App", "--template", "laravel-go"}, siteType: "go"},
+	} {
+		t.Run(tc.siteType, func(t *testing.T) {
+			root, dir := appTestEnv(t)
+			cli := filepath.Join(rust.Dir(root, rust.CLI), "1.0.0", rust.CLITool)
+			if err := os.MkdirAll(filepath.Dir(cli), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			script := "#!/bin/sh\nsleep 0.6\nmkdir \"$2\" || exit 1\ncase \"$3\" in\n" +
+				"--php) echo '{}' > \"$2/composer.json\" ;;\n" +
+				"--go) printf 'module app\\n\\nrequire go.laravel.com v1.0.0\\n' > \"$2/go.mod\" ;;\nesac\n" +
+				"echo 'APP_URL=http://localhost:8000' > \"$2/.env\"\n"
+			if err := os.WriteFile(cli, []byte(script), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			startFakeAppDaemon(t, root, nil, false)
+			out, err := runAppCommand(tc.args...)
+			if err != nil {
+				t.Fatalf("%v: %s", err, out)
+			}
+			// Its first step: creating the app, or the download of a toolchain that is missing.
+			if !strings.Contains(out, apps.StepLaravel+"…") && !strings.Contains(out, "downloading Go…") {
+				t.Fatalf("expected the step to be named: %s", out)
+			}
+			saved, err := config.Load(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			site, ok := saved.FindSite("my-app")
+			if !ok || site.Kind() != tc.siteType || site.Path != filepath.Join(dir, "My App") {
+				t.Fatalf("unexpected site: %+v", site)
+			}
+			if env, err := os.ReadFile(filepath.Join(dir, "My App", ".env")); err != nil || string(env) != "APP_URL=http://my-app.test\n" {
+				t.Fatalf("expected the site's address as APP_URL: %q, %v", env, err)
+			}
+		})
 	}
 }
 
-func TestAppCreateFromAppsConfURLAndLocalArchive(t *testing.T) {
-	archiveBytes := tarGzArchive(t, "wordpress/", map[string]string{
-		"index.php":            "<?php // wp",
-		"wp-config-sample.php": "<?php",
-	})
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/latest.tar.gz":
-			_, _ = w.Write(archiveBytes)
-		case "/broken.tar.gz":
-			http.Error(w, "unavailable", http.StatusBadGateway)
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	t.Cleanup(srv.Close)
-
-	t.Run("custom-url-override", func(t *testing.T) {
-		root, dir := appTestEnv(t)
-		conf := "# custom templates\n---\nwordpress=" + srv.URL + "/latest.tar.gz\ncustom=" + srv.URL + "/latest.tar.gz\n"
-		if err := os.WriteFile(filepath.Join(root, "apps.conf"), []byte(conf), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		out, err := runAppCommand("My Blog", "--type", "custom")
-		if err != nil {
-			t.Fatal(err)
-		}
-		path := filepath.Join(dir, "My Blog")
-		if data, err := os.ReadFile(filepath.Join(path, "index.php")); err != nil || string(data) != "<?php // wp" {
-			t.Fatalf("unexpected extracted index.php: %q, %v", data, err)
-		}
-		if _, err := os.Stat(filepath.Join(path, "wordpress")); !os.IsNotExist(err) {
-			t.Fatalf("expected top-level archive folder to be flattened: %v", err)
-		}
-		if !strings.Contains(out, "http://my-blog.test") {
-			t.Fatalf("unexpected output: %s", out)
-		}
-	})
-
-	t.Run("download-failure-leaves-no-directory", func(t *testing.T) {
-		root, dir := appTestEnv(t)
-		if err := os.WriteFile(filepath.Join(root, "apps.conf"), []byte("wordpress="+srv.URL+"/broken.tar.gz\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := runAppCommand("broken-blog", "--type", "wordpress"); err == nil {
-			t.Fatal("expected download error")
-		}
-		if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
-			t.Fatalf("failed download left files behind: %v, %v", entries, err)
-		}
-	})
-
-	t.Run("local-archive", func(t *testing.T) {
-		root, dir := appTestEnv(t)
-		localArchive := filepath.Join(root, "starter.tar.gz")
-		if err := os.WriteFile(localArchive, archiveBytes, 0o644); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(root, "apps.conf"), []byte("starter="+localArchive+"\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := runAppCommand("local-site", "--type", "starter"); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := os.Stat(filepath.Join(dir, "local-site", "index.php")); err != nil {
-			t.Fatalf("expected extracted index.php: %v", err)
-		}
-	})
-}
-
-func TestAppCreateTemplateRequiresDB(t *testing.T) {
+func TestAppCreateNeedsTheDaemon(t *testing.T) {
 	root, dir := appTestEnv(t)
-	if _, err := runAppCommand("My Blog", "--type", "wordpress"); err == nil {
-		t.Fatal("expected built-in wordpress template to require a running database")
+	_, err := runAppCommand("demo", "--template", "empty")
+	if err == nil || !strings.Contains(err.Error(), "the daemon isn't running") {
+		t.Fatalf("expected the stopped daemon to be named, got %v", err)
 	}
-	for _, p := range []string{root, dir} {
-		if entries, err := os.ReadDir(p); err != nil || len(entries) != 0 {
-			t.Fatalf("prerequisite failure modified %s: %v, %v", p, entries, err)
-		}
+	noConfig(t, root)
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+		t.Fatalf("nothing should be made without the daemon: %v, %v", entries, err)
 	}
 }
 
@@ -253,17 +300,19 @@ func TestAppCreateRejectsInvalidInput(t *testing.T) {
 	for _, args := range [][]string{
 		{}, {"one", "two"}, {""}, {"."}, {".."}, {"../escape"}, {"nested/app"},
 		{`nested\app`}, {"C:app"}, {" app"}, {"app."}, {"---"}, {strings.Repeat("a", 64)},
-		{"demo", "--type", "laravel"}, {"demo", "--db-service", "redis"}, {"demo", "--db-service", "postgres"},
+		{"demo", "--template", "php"}, {"demo", "--template", "empty", "--db-service", "mysql"},
+		{"demo", "--template", "wordpress", "--db-service", "postgres"}, {"demo", "--template", "laravel-rust", "--php", "8.4"},
+		{"demo"}, // the default, Laravel, without the Laravel CLI
 	} {
 		t.Run(strings.Join(args, "_"), func(t *testing.T) {
 			root, dir := appTestEnv(t)
+			startFakeAppDaemon(t, root, nil, false)
 			if _, err := runAppCommand(args...); err == nil {
 				t.Fatal("expected invalid input to fail")
 			}
-			for _, p := range []string{root, dir} {
-				if entries, err := os.ReadDir(p); err != nil || len(entries) != 0 {
-					t.Fatalf("invalid input modified %s: %v, %v", p, entries, err)
-				}
+			noConfig(t, root)
+			if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+				t.Fatalf("invalid input modified %s: %v, %v", dir, entries, err)
 			}
 		})
 	}
@@ -283,15 +332,14 @@ func TestAppCreatePreservesExistingDestination(t *testing.T) {
 			if err := os.WriteFile(target, []byte("keep me"), 0o644); err != nil {
 				t.Fatal(err)
 			}
+			startFakeAppDaemon(t, root, nil, false)
 			if _, err := runAppCommand("demo"); err == nil {
 				t.Fatal("expected existing destination to fail")
 			}
 			if data, err := os.ReadFile(target); err != nil || string(data) != "keep me" {
 				t.Fatalf("existing content changed: %q, %v", data, err)
 			}
-			if entries, err := os.ReadDir(root); err != nil || len(entries) != 0 {
-				t.Fatalf("config was written: %v, %v", entries, err)
-			}
+			noConfig(t, root)
 		})
 	}
 }
@@ -320,6 +368,7 @@ func TestAppCreatePreservesNameConflicts(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			startFakeAppDaemon(t, root, nil, false)
 			if _, err := runAppCommand("My App"); err == nil {
 				t.Fatal("expected name conflict to fail")
 			}
@@ -338,14 +387,15 @@ func TestAppCreateReportsSaveFailureAndKeepsProject(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(root, "config.json.tmp"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	out, err := runAppCommand("demo")
-	if err == nil || !strings.Contains(err.Error(), "applying site settings failed") {
+	startFakeAppDaemon(t, root, nil, false)
+	out, err := runAppCommand("demo", "--template", "empty")
+	if err == nil || !strings.Contains(err.Error(), "applying site settings failed") || !strings.Contains(err.Error(), "project created at "+filepath.Join(dir, "demo")) {
 		t.Fatalf("expected save failure, got %v", err)
 	}
 	if strings.Contains(out, "created "+filepath.Join(dir, "demo")+" →") {
 		t.Fatalf("reported success after save failure: %s", out)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "demo", "index.php")); err != nil {
+	if _, err := os.Stat(filepath.Join(dir, "demo")); err != nil {
 		t.Fatalf("generated project was not kept: %v", err)
 	}
 }
@@ -358,94 +408,91 @@ func TestAppCreateWithDatabase(t *testing.T) {
 	mysqlStopped := api.Service{ID: "mysql", Name: "MySQL", Installed: true, Running: false, Version: "8.4.11", Port: 3306}
 	mariadbRunning := api.Service{ID: "mariadb", Name: "MariaDB", Installed: true, Running: true, Version: "11.4.2", Port: 3308}
 	postgresRunning := api.Service{ID: "postgres", Name: "PostgreSQL", Installed: true, Running: true, Version: "17", Port: 5432}
+	wordpress := []string{"My Blog", "--template", "wordpress"}
 
 	for _, tc := range []struct {
 		name     string
 		args     []string
 		noDaemon bool
-		appsConf string
 		services []api.Service
 		dbFail   bool
+		broken   bool // the download fails
+		// what is expected: "no-db" (made without a database), "mysql", "mariadb", "refused" (nothing
+		// is made), "db-error" or "download-error"
+		want string
 	}{
-		{name: "php-skips-db-even-when-running", args: []string{"My Blog"}, services: []api.Service{mysqlRunning}},
-		{name: "blank-skips-db-even-when-running", args: []string{"My Blog", "--type", "blank"}, services: []api.Service{mysqlRunning}},
-		{name: "template-requires-db-creates-mysql", args: []string{"My Blog", "--type", "blog"}, appsConf: "blog=index.php | db\n", services: []api.Service{mysqlRunning}},
-		{name: "template-requires-db-falls-back-to-mariadb", args: []string{"My Blog", "--type", "blog"}, appsConf: "blog=index.php | db\n", services: []api.Service{mysqlStopped, mariadbRunning}},
-		{name: "explicit-db-flag", args: []string{"My Blog", "--db"}, services: []api.Service{mysqlRunning}},
-		{name: "explicit-db-none-running", args: []string{"My Blog", "--db"}, services: []api.Service{mysqlStopped}},
-		{name: "template-requires-db-none-running", args: []string{"My Blog", "--type", "wordpress"}, services: []api.Service{mysqlStopped}},
-		{name: "explicit-db-ignores-postgres", args: []string{"My Blog", "--db"}, services: []api.Service{postgresRunning}},
-		{name: "explicit-db-no-daemon", args: []string{"My Blog", "--db"}, noDaemon: true},
-		{name: "explicit-db-service-stopped", args: []string{"My Blog", "--db-service", "mysql"}, services: []api.Service{mysqlStopped}},
-		{name: "explicit-db-error", args: []string{"My Blog", "--db"}, services: []api.Service{mysqlRunning}, dbFail: true},
+		{name: "empty-takes-no-db", args: []string{"My Blog", "--template", "empty"}, services: []api.Service{mysqlRunning}, want: "no-db"},
+		{name: "wordpress-creates-mysql", args: wordpress, services: []api.Service{mysqlRunning, mariadbRunning}, want: "mysql"},
+		{name: "wordpress-falls-back-to-mariadb", args: wordpress, services: []api.Service{mysqlStopped, mariadbRunning}, want: "mariadb"},
+		{name: "wordpress-db-service", args: append(wordpress[:3:3], "--db-service", "mariadb"), services: []api.Service{mysqlRunning, mariadbRunning}, want: "mariadb"},
+		{name: "wordpress-none-running", args: wordpress, services: []api.Service{mysqlStopped}, want: "refused"},
+		{name: "wordpress-ignores-postgres", args: wordpress, services: []api.Service{postgresRunning}, want: "refused"},
+		{name: "wordpress-no-daemon", args: wordpress, noDaemon: true, want: "refused"},
+		{name: "wordpress-db-service-stopped", args: append(wordpress[:3:3], "--db-service", "mysql"), services: []api.Service{mysqlStopped, mariadbRunning}, want: "refused"},
+		{name: "wordpress-db-error", args: wordpress, services: []api.Service{mysqlRunning}, dbFail: true, want: "db-error"},
+		{name: "wordpress-download-fails", args: wordpress, services: []api.Service{mysqlRunning}, broken: true, want: "download-error"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			root, err := os.MkdirTemp("", "flock-app-")
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { os.RemoveAll(root) })
-			dir := t.TempDir()
-			t.Setenv("FLOCK_HOME", root)
-			t.Chdir(dir)
+			root, dir := appTestEnv(t)
 
 			if err := config.Default().Save(root); err != nil {
 				t.Fatal(err)
 			}
-			if tc.appsConf != "" {
-				if err := os.WriteFile(filepath.Join(root, "apps.conf"), []byte(tc.appsConf), 0o644); err != nil {
-					t.Fatal(err)
-				}
-			}
+			serveWordPress(t, tc.broken)
 
 			var reloads *atomic.Int32
 			var argsFile string
 			if !tc.noDaemon {
 				reloads, argsFile = startFakeAppDaemon(t, root, tc.services, tc.dbFail)
 			}
+			project := filepath.Join(dir, "My Blog")
 
 			out, err := runAppCommand(tc.args...)
-			switch tc.name {
-			case "explicit-db-none-running", "explicit-db-no-daemon", "explicit-db-service-stopped", "template-requires-db-none-running", "explicit-db-ignores-postgres":
+			switch tc.want {
+			case "refused", "db-error", "download-error":
 				if err == nil {
 					t.Fatalf("expected error, got nil")
 				}
-				if _, statErr := os.Stat(filepath.Join(dir, "My Blog")); !os.IsNotExist(statErr) {
-					t.Fatalf("prerequisite failure should not create project directory: %v", statErr)
-				}
-			case "explicit-db-error":
-				if err == nil || !strings.Contains(err.Error(), "database denied") {
+				if tc.want == "db-error" && !strings.Contains(err.Error(), "database denied") {
 					t.Fatalf("expected DB creation error, got %v", err)
 				}
-				if reloads.Load() != 0 {
-					t.Fatalf("expected no daemon reload on DB error, got %d", reloads.Load())
+				if reloads != nil && reloads.Load() != 0 {
+					t.Fatalf("expected no site to be saved, got %d", reloads.Load())
 				}
-				if _, statErr := os.Stat(filepath.Join(dir, "My Blog")); !os.IsNotExist(statErr) {
-					t.Fatalf("DB failure should remove published project directory: %v", statErr)
+				if entries, readErr := os.ReadDir(dir); readErr != nil || len(entries) != 0 {
+					t.Fatalf("a failure should leave nothing behind: %v, %v", entries, readErr)
 				}
-			case "php-skips-db-even-when-running", "blank-skips-db-even-when-running":
+				if tc.want != "db-error" && argsFile != "" {
+					if _, statErr := os.Stat(argsFile); !os.IsNotExist(statErr) {
+						t.Fatalf("database client should not have run: %v", statErr)
+					}
+				}
+			case "no-db":
 				if err != nil || reloads.Load() != 1 || strings.Contains(out, "database my-blog ready") {
 					t.Fatalf("expected no database creation (%v, %d): %s", err, reloads.Load(), out)
 				}
 				if _, statErr := os.Stat(argsFile); !os.IsNotExist(statErr) {
 					t.Fatalf("database client should not have run: %v", statErr)
 				}
-			case "template-requires-db-falls-back-to-mariadb":
-				if err != nil {
-					t.Fatal(err)
-				}
-				if argsData, err := os.ReadFile(argsFile); err != nil || !strings.Contains(string(argsData), "-P3308") || !strings.Contains(out, "database my-blog ready in MariaDB") {
-					t.Fatalf("unexpected mariadb output/args (%v, %s): %s", err, argsData, out)
-				}
 			default:
 				if err != nil {
-					t.Fatal(err)
+					t.Fatalf("%v: %s", err, out)
 				}
-				if argsData, err := os.ReadFile(argsFile); err != nil || !strings.Contains(string(argsData), "-P3307") || !strings.Contains(string(argsData), "CREATE DATABASE IF NOT EXISTS `my-blog`") {
-					t.Fatalf("unexpected mysql args (%v): %s", err, argsData)
+				port, service := "3307", "MySQL"
+				if tc.want == "mariadb" {
+					port, service = "3308", "MariaDB"
 				}
-				if reloads.Load() != 1 || !strings.Contains(out, "database my-blog ready in MySQL") {
+				if argsData, err := os.ReadFile(argsFile); err != nil || !strings.Contains(string(argsData), "-P"+port) || !strings.Contains(string(argsData), "CREATE DATABASE IF NOT EXISTS `my-blog`") {
+					t.Fatalf("unexpected database client args (%v): %s", err, argsData)
+				}
+				if reloads.Load() != 1 || !strings.Contains(out, "database my-blog ready in "+service) || !strings.Contains(out, "configured wp-config.php") {
 					t.Fatalf("unexpected output/reloads (%d): %s", reloads.Load(), out)
+				}
+				if data, err := os.ReadFile(filepath.Join(project, "index.php")); err != nil || string(data) != "<?php // wp" {
+					t.Fatalf("expected WordPress without its top-level folder: %q, %v", data, err)
+				}
+				if data, err := os.ReadFile(filepath.Join(project, "wp-config.php")); err != nil || !strings.Contains(string(data), "'127.0.0.1:"+port+"'") {
+					t.Fatalf("unexpected wp-config.php: %q, %v", data, err)
 				}
 			}
 		})

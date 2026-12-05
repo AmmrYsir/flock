@@ -1510,8 +1510,8 @@ msgstr "Procházet…"
 msgid "sites.new_app_create"
 msgstr "Vytvořit"
 
-msgid "sites.new_app_db"
-msgstr "Vytvořit databázi MySQL nebo MariaDB"
+msgid "sites.new_app_creating"
+msgstr "Vytváření aplikace…"
 
 msgid "sites.new_app_db_service"
 msgstr "Databázová služba"
@@ -1519,17 +1519,20 @@ msgstr "Databázová služba"
 msgid "sites.new_app_db_service_auto"
 msgstr "Automaticky (MySQL nebo MariaDB)"
 
+msgid "sites.new_app_downloads"
+msgstr "První aplikace tohoto typu také stáhne {name}, což trvá několik minut."
+
 msgid "sites.new_app_folder"
 msgstr "Složka"
-
-msgid "sites.new_app_hint_no_db"
-msgstr "Nebyla zjištěna žádná běžící služba MySQL nebo MariaDB (spusťte ji ve Službách)."
 
 msgid "sites.new_app_hint_requires_db"
 msgstr "Tato šablona vyžaduje běžící MySQL nebo MariaDB (spusťte ji ve Službách)."
 
 msgid "sites.new_app_https"
 msgstr "Poskytovat přes HTTPS"
+
+msgid "sites.new_app_load_error"
+msgstr "Nepodařilo se načíst šablony aplikací"
 
 msgid "sites.new_app_name"
 msgstr "Název"

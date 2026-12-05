@@ -1727,17 +1727,20 @@ Encontrarás los detalles en %LocalAppData%\Flock\tray.log.</value>
     <data name="Sites_NewAppCreate" xml:space="preserve">
         <value>Crear</value>
     </data>
-    <data name="Sites_NewAppDb" xml:space="preserve">
-        <value>Crear base de datos MySQL o MariaDB</value>
+    <data name="Sites_NewAppCreating" xml:space="preserve">
+        <value>Creando la aplicación…</value>
+    </data>
+    <data name="Sites_NewAppDbService" xml:space="preserve">
+        <value>Servicio de base de datos</value>
     </data>
     <data name="Sites_NewAppDbServiceAuto" xml:space="preserve">
         <value>Automático (MySQL o MariaDB)</value>
     </data>
+    <data name="Sites_NewAppDownloads" xml:space="preserve">
+        <value>La primera aplicación de este tipo también descarga {0}, lo que tarda unos minutos.</value>
+    </data>
     <data name="Sites_NewAppFolder" xml:space="preserve">
         <value>Carpeta</value>
-    </data>
-    <data name="Sites_NewAppHintNoDb" xml:space="preserve">
-        <value>No se detectó ningún servicio MySQL o MariaDB en ejecución (inicia uno en Servicios).</value>
     </data>
     <data name="Sites_NewAppHintRequiresDb" xml:space="preserve">
         <value>Esta plantilla requiere que MySQL o MariaDB esté en ejecución (inicia uno en Servicios).</value>

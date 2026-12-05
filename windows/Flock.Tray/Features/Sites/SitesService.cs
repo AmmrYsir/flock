@@ -38,44 +38,61 @@ public sealed class SitesService : IAsyncDisposable
     public Task<OperationOutcome> LinkAsync(string path, string? domain = null, CancellationToken token = default) =>
         MutateAsync("link:" + path, path, (_, cancellationToken) => client.LinkSiteAsync(path, domain: domain, cancellationToken: cancellationToken), token);
 
-    public async Task<List<AppTemplate>> AppTemplatesAsync(CancellationToken token = default)
+    public Task<List<AppTemplate>> AppTemplatesAsync(CancellationToken token = default) => client.AppTemplatesAsync(token);
+
+    /// <summary>How often a running creation is asked how far it is.</summary>
+    public static readonly TimeSpan AppJobPoll = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>How many times in a row a running creation may not answer before it is given up on: the daemon runs it, so a request that
+    /// fails (the daemon is busy, or restarts) is only tried again.</summary>
+    private const int AppJobUnanswered = 60;
+
+    /// <summary>Starts the creation of an app in the daemon and follows it until it ends: progress is told the creation each time it is read,
+    /// and the creation as it ended is returned (done or failed). What is wrong with the request is thrown right away. A token that is
+    /// cancelled cancels the creation in the daemon, which removes what it made.</summary>
+    public async Task<AppJob> CreateAppAsync(string name, string parentDir, string template, string? dbService = null, bool secured = false,
+        Action<AppJob>? progress = null, TimeSpan? poll = null, CancellationToken token = default)
     {
+        var job = await client.CreateAppAsync(name, parentDir, template, dbService, secured, token);
+        var unanswered = 0;
         try
         {
-            var templates = await client.AppTemplatesAsync(token);
-            if (templates.Count > 0)
+            while (job.IsRunning)
             {
-                return templates;
+                progress?.Invoke(job);
+                await Task.Delay(poll ?? AppJobPoll, token);
+                try
+                {
+                    job = await client.AppJobAsync(job.Name, token);
+                    unanswered = 0;
+                }
+                catch (FlockServerException error) when (error.StatusCode == 404)
+                {
+                    // The daemon no longer knows the creation: it was restarted.
+                    throw;
+                }
+                catch (Exception) when (!token.IsCancellationRequested && ++unanswered < AppJobUnanswered)
+                {
+                }
             }
         }
-        catch (FlockServerException error) when (error.StatusCode == 404)
-        {
-        }
-        return
-        [
-            new AppTemplate { Name = "blank", RequiresDb = false },
-            new AppTemplate { Name = "php", RequiresDb = false },
-            new AppTemplate { Name = "wordpress", RequiresDb = true },
-        ];
-    }
-
-    public async Task<(OperationOutcome Outcome, bool OutcomeUnknown)> CreateAppAsync(
-        string name, string parentDir, string type, bool db, string? dbService = null, bool secured = false, CancellationToken token = default)
-    {
-        var outcomeUnknown = false;
-        var outcome = await MutateAsync("create-app", name, async (_, cancellationToken) =>
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
             try
             {
-                await client.CreateAppAsync(name, parentDir, type, db, dbService, secured: secured, cancellationToken: cancellationToken);
+                await client.CancelAppAsync(job.Name, CancellationToken.None);
             }
-            catch (FlockRequestOutcomeUnknownException)
+            catch (Exception)
             {
-                outcomeUnknown = true;
-                throw;
+                // The creation ended meanwhile, or the daemon is gone.
             }
-        }, token);
-        return (outcome, outcome == OperationOutcome.Failed && outcomeUnknown);
+            throw;
+        }
+        if (OnChange is not null)
+        {
+            await OnChange();
+        }
+        return job;
     }
 
     public Task<OperationOutcome> UnlinkAsync(string site, CancellationToken token = default) =>

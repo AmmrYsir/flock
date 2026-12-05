@@ -61,7 +61,6 @@ public actor FlockClient {
     /// Adding Flock's Boost guideline runs `php artisan boost:update`, which boots the app.
     static let boostTimeout: TimeInterval = 120
     /// Creating an app may download and extract an archive like WordPress (the Go CLI allows 2 minutes).
-    static let appCreateTimeout: TimeInterval = 180
 
     public init(configPath: URL = FlockPaths.apiJSON) {
         self.init(configPath: configPath, configuration: .ephemeral)
@@ -119,15 +118,27 @@ public actor FlockClient {
         return try await decode(Status.self, "POST", "/v1/sites", body: try JSONEncoder().encode(Body(path: path, name: name, domain: domain, php: php, secured: secured)))
     }
 
-    /// Lists available templates from apps.conf.
+    /// The templates New App offers.
     public func appTemplates() async throws -> [AppTemplate] {
         struct Response: Decodable { var templates: [AppTemplate]? }
         return try await decode(Response.self, "GET", "/v1/apps/templates").templates ?? []
     }
 
-    /// Creates a new project directory from an apps.conf template and links it as a site.
-    public func createApp(_ req: CreateAppRequest) async throws -> Status {
-        try await decode(Status.self, "POST", "/v1/apps", body: try JSONEncoder().encode(req), timeout: Self.appCreateTimeout, retryOnTransportError: false)
+    /// Starts the creation of an app from a template, which the daemon then runs: it answers with
+    /// the creation running, and what is wrong with the request right away. It is followed with
+    /// appJob. A request whose answer is lost isn't sent again, as it may have started.
+    public func createApp(_ req: CreateAppRequest) async throws -> AppJob {
+        try await decode(AppJob.self, "POST", "/v1/apps", body: try JSONEncoder().encode(req), retryOnTransportError: false)
+    }
+
+    /// The creation of the app whose site has a name.
+    public func appJob(_ name: String) async throws -> AppJob {
+        try await decode(AppJob.self, "GET", "/v1/apps/\(escape(name))")
+    }
+
+    /// Cancels a running creation: the daemon removes what it made.
+    public func cancelApp(_ name: String) async throws {
+        _ = try await send("DELETE", "/v1/apps/\(escape(name))")
     }
 
     public func updateSite(_ name: String, _ change: SiteChange) async throws -> Status {

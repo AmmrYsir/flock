@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"flock/internal/apps"
 	"flock/internal/config"
@@ -27,11 +28,7 @@ func fakeInstalledPHP(t *testing.T, root, minor string) {
 }
 
 func TestAppsTemplatesEndpoint(t *testing.T) {
-	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "apps.conf"), []byte("custom=index.php | db\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	handler := NewHandler(&fakeBackend{root: root}, "")
+	handler := NewHandler(&fakeBackend{root: t.TempDir()}, "")
 	req := httptest.NewRequest(http.MethodGet, "/v1/apps/templates", nil)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -40,13 +37,57 @@ func TestAppsTemplatesEndpoint(t *testing.T) {
 		t.Fatalf("GET /v1/apps/templates = %d: %s", rec.Code, rec.Body.String())
 	}
 	var out struct {
-		Templates []apps.Template `json:"templates"`
+		Templates []AppTemplate `json:"templates"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
 		t.Fatal(err)
 	}
-	if len(out.Templates) != 4 || out.Templates[1].Name != "custom" || !out.Templates[1].RequiresDB {
+	byKey := map[string]AppTemplate{}
+	for _, tmpl := range out.Templates {
+		byKey[tmpl.Key] = tmpl
+	}
+	if len(out.Templates) != len(apps.All()) || out.Templates[0].Key != apps.Default ||
+		byKey["laravel-rust"].Name != "Laravel for Rust" || byKey["laravel-rust"].SiteType != "rust" ||
+		byKey["laravel-go"].SiteType != "go" || byKey["laravel"].Downloads != "" ||
+		byKey["wordpress"] != (AppTemplate{Key: "wordpress", Name: "WordPress", SiteType: "php", RequiresDB: true}) {
 		t.Fatalf("unexpected templates: %+v", out.Templates)
+	}
+}
+
+// finishApp reads the creation a POST /v1/apps answered with, which runs, and follows it at
+// GET /v1/apps/{name} until it no longer does.
+func finishApp(t *testing.T, handler http.Handler, started *httptest.ResponseRecorder) AppJob {
+	t.Helper()
+	var job AppJob
+	if err := json.Unmarshal(started.Body.Bytes(), &job); err != nil || job.State != apps.StateRunning || job.Name == "" {
+		t.Fatalf("expected a running creation, got %s (%v)", started.Body.String(), err)
+	}
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/apps/"+job.Name, nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET /v1/apps/%s = %d: %s", job.Name, rec.Code, rec.Body.String())
+		}
+		var now AppJob
+		if err := json.Unmarshal(rec.Body.Bytes(), &now); err != nil {
+			t.Fatal(err)
+		}
+		if now.State != apps.StateRunning {
+			return now
+		}
+	}
+	t.Fatalf("the creation of %s didn't finish", job.Name)
+	return job
+}
+
+func TestAppJobEndpoints(t *testing.T) {
+	handler := NewHandler(&fakeBackend{root: t.TempDir()}, "")
+	for _, method := range []string{http.MethodGet, http.MethodDelete} {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest(method, "/v1/apps/nobody", nil))
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("%s /v1/apps/nobody = %d, want 404: %s", method, rec.Code, rec.Body.String())
+		}
 	}
 }
 
@@ -58,7 +99,7 @@ func TestCreateAppEndpoint(t *testing.T) {
 		body, _ := json.Marshal(map[string]any{
 			"name":       "My App",
 			"parent_dir": parent,
-			"type":       "php",
+			"template":   "empty",
 			"php":        "8.4",
 			"secured":    true,
 		})
@@ -69,9 +110,12 @@ func TestCreateAppEndpoint(t *testing.T) {
 		if rec.Code != http.StatusOK {
 			t.Fatalf("POST /v1/apps = %d: %s", rec.Code, rec.Body.String())
 		}
+		if job := finishApp(t, handler, rec); job.State != apps.StateDone {
+			t.Fatalf("expected the creation to finish, got %+v", job)
+		}
 		target := filepath.Join(parent, "My App")
-		if _, err := os.Stat(filepath.Join(target, "index.php")); err != nil {
-			t.Fatalf("expected index.php: %v", err)
+		if info, err := os.Stat(target); err != nil || !info.IsDir() {
+			t.Fatalf("expected the project folder: %v", err)
 		}
 		cfg, err := config.Load(root)
 		if err != nil {
@@ -89,7 +133,7 @@ func TestCreateAppEndpoint(t *testing.T) {
 		body, _ := json.Marshal(map[string]any{
 			"name":       "my-blog",
 			"parent_dir": parent,
-			"type":       "wordpress",
+			"template":   "wordpress",
 		})
 		req := httptest.NewRequest(http.MethodPost, "/v1/apps", bytes.NewReader(body))
 		rec := httptest.NewRecorder()
@@ -139,7 +183,7 @@ func TestCreateAppEndpoint(t *testing.T) {
 		body, _ := json.Marshal(map[string]any{
 			"name":       "parked-app",
 			"parent_dir": parent,
-			"type":       "php",
+			"template":   "empty",
 			"php":        "8.4",
 			"secured":    true,
 		})
@@ -149,6 +193,9 @@ func TestCreateAppEndpoint(t *testing.T) {
 
 		if rec.Code != http.StatusOK {
 			t.Fatalf("POST /v1/apps = %d: %s", rec.Code, rec.Body.String())
+		}
+		if job := finishApp(t, handler, rec); job.State != apps.StateDone {
+			t.Fatalf("expected the creation to finish, got %+v", job)
 		}
 		updated, err := config.Load(root)
 		if err != nil {
@@ -166,7 +213,7 @@ func TestCreateAppEndpoint(t *testing.T) {
 		body, _ := json.Marshal(map[string]any{
 			"name":       "bad-php",
 			"parent_dir": parent,
-			"type":       "php",
+			"template":   "empty",
 			"php":        "9.9",
 		})
 		req := httptest.NewRequest(http.MethodPost, "/v1/apps", bytes.NewReader(body))
@@ -190,23 +237,20 @@ func TestCreateAppEndpoint(t *testing.T) {
 		body, _ := json.Marshal(map[string]any{
 			"name":       "save-fail",
 			"parent_dir": parent,
-			"type":       "php",
+			"template":   "empty",
 		})
 		req := httptest.NewRequest(http.MethodPost, "/v1/apps", bytes.NewReader(body))
 		rec := httptest.NewRecorder()
 		handler.ServeHTTP(rec, req)
 
 		target := filepath.Join(parent, "save-fail")
-		var errOut struct {
-			Error string `json:"error"`
+		if rec.Code != http.StatusOK {
+			t.Fatalf("POST /v1/apps = %d: %s", rec.Code, rec.Body.String())
 		}
-		if err := json.Unmarshal(rec.Body.Bytes(), &errOut); err != nil {
-			t.Fatalf("decode error JSON: %v (%s)", err, rec.Body.String())
+		if job := finishApp(t, handler, rec); job.State != apps.StateFailed || !strings.Contains(job.Error, "project created at "+target) {
+			t.Fatalf("expected a failed creation naming %s, got %+v", target, job)
 		}
-		if rec.Code != http.StatusInternalServerError || !strings.Contains(errOut.Error, "project created at "+target) {
-			t.Fatalf("expected 500 error mentioning %s, got %d: %s", target, rec.Code, rec.Body.String())
-		}
-		if _, err := os.Stat(filepath.Join(target, "index.php")); err != nil {
+		if _, err := os.Stat(target); err != nil {
 			t.Fatalf("expected created project directory to remain on disk: %v", err)
 		}
 	})

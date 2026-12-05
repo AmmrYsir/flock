@@ -28,7 +28,7 @@ In scripts, `flock install` and `flock uninstall` exit with `0` when they're don
 
 | Command | Description |
 | --- | --- |
-| `flock app create <name> [--type <template>] [--db] [--db-service <service>] [--php 8.4] [--secure]` | Create a project from a template in a new subdirectory and link it as `<name>.test` |
+| `flock app create <name> [--template <template>] [--php 8.4] [--db-service <service>] [--secure]` | Create a project from a template in a new subdirectory and link it as `<name>.test` |
 | `flock park [dir]` | Serve every subdirectory of `dir` as `<subdir>.test` |
 | `flock unpark [dir]` | Stop serving a parked directory (alias: `forget`) |
 | `flock link [name] [--php 8.4] [--secure] [--domain <domain>]` | Serve the current directory as `<name>.test`, or as `--domain` |
@@ -58,10 +58,21 @@ In scripts, `flock install` and `flock uninstall` exit with `0` when they're don
 
 ```sh
 flock app create my-app
-flock app create my-blog --type wordpress
+flock app create my-api --template laravel-rust
+flock app create my-blog --template wordpress
 ```
 
-Creates a project in `<name>` from a template (`blank`, `php`, or `wordpress`; default `php`) and links it as `<name>.test`. Add or override templates in `apps.conf` inside Flock's data directory (`%AppData%\Flock` on Windows, `~/.local/share/flock` on Linux, `~/Library/Application Support/Flock` on macOS). Templates marked with `| db` (such as `wordpress`) and `--db` require running MySQL or MariaDB, create a matching database (and fill `wp-config.php` from `wp-config-sample.php`), and `--db-service` selects a specific one. Existing folders, sites, and proxies are never overwritten.
+Creates a project in `<name>` from a template and links it as `<name>.test`. Existing folders, sites, and proxies are never overwritten.
+
+| Template | What it creates |
+| --- | --- |
+| `laravel` | A Laravel app (the default) |
+| `laravel-rust` | A [Laravel for Rust](rust.md) app |
+| `laravel-go` | A [Laravel for Go](go.md) app |
+| `wordpress` | The newest WordPress, with a database of its own and `wp-config.php` filled in |
+| `empty` | An empty folder |
+
+The daemon creates the app, so Flock has to be running; the command names each step, and <kbd>Ctrl</kbd>+<kbd>C</kbd> cancels the creation and removes what it made. The Laravel templates run the `laravel new` that comes with Flock: the first Laravel for Rust or for Go app also downloads its toolchain, which takes a few minutes. `wordpress` needs MySQL or MariaDB running: `--db-service` picks one when both are. `--php` sets the PHP version of a PHP site.
 
 ## PHP & Node.js
 

@@ -1751,17 +1751,20 @@ Chcete aplikaci přesto ukončit? Flock poběží dál.</value>
     <data name="Sites_NewAppCreate" xml:space="preserve">
         <value>Vytvořit</value>
     </data>
-    <data name="Sites_NewAppDb" xml:space="preserve">
-        <value>Vytvořit databázi MySQL nebo MariaDB</value>
+    <data name="Sites_NewAppCreating" xml:space="preserve">
+        <value>Vytváření aplikace…</value>
+    </data>
+    <data name="Sites_NewAppDbService" xml:space="preserve">
+        <value>Databázová služba</value>
     </data>
     <data name="Sites_NewAppDbServiceAuto" xml:space="preserve">
         <value>Automaticky (MySQL nebo MariaDB)</value>
     </data>
+    <data name="Sites_NewAppDownloads" xml:space="preserve">
+        <value>První aplikace tohoto typu také stáhne {0}, což trvá několik minut.</value>
+    </data>
     <data name="Sites_NewAppFolder" xml:space="preserve">
         <value>Složka</value>
-    </data>
-    <data name="Sites_NewAppHintNoDb" xml:space="preserve">
-        <value>Nebyla zjištěna žádná běžící služba MySQL nebo MariaDB (spusťte ji ve Službách).</value>
     </data>
     <data name="Sites_NewAppHintRequiresDb" xml:space="preserve">
         <value>Tato šablona vyžaduje běžící MySQL nebo MariaDB (spusťte ji ve Službách).</value>

@@ -4,6 +4,10 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
 
 	"flock/internal/apps"
 	"flock/internal/config"
@@ -21,36 +25,52 @@ func AppsDatabases(services []Service) []apps.Database {
 	return out
 }
 
+// AppTemplate is a template New App offers (see apps.Template). SiteType is the key of the type of
+// site it makes, RequiresDB whether it takes a running database service. Downloads names what its
+// first app has Flock download before it is made, which takes a few minutes: a toolchain that isn't
+// installed yet ("Rust"), "" when there is nothing.
+type AppTemplate struct {
+	Key        string `json:"key"`
+	Name       string `json:"name"`
+	SiteType   string `json:"site_type"`
+	RequiresDB bool   `json:"requires_db"`
+	Downloads  string `json:"downloads,omitempty"`
+}
+
+// AppTemplates are the templates, in the order they are offered, for the Flock in root.
+func AppTemplates(root string) []AppTemplate {
+	out := make([]AppTemplate, 0, len(apps.All()))
+	for _, t := range apps.All() {
+		_, db := t.(apps.Databased)
+		out = append(out, AppTemplate{
+			Key: t.Key(), Name: t.Name(), SiteType: t.SiteType(), RequiresDB: db,
+			Downloads: strings.Join(apps.Downloads(t, root, os.Getenv("PATH")), ", "),
+		})
+	}
+	return out
+}
+
 func registerApps(mux *http.ServeMux, b Backend) {
 	mux.HandleFunc("GET /v1/apps/templates", func(w http.ResponseWriter, _ *http.Request) {
-		templates, err := apps.Load(b.Root())
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, err)
-			return
-		}
 		writeJSON(w, http.StatusOK, struct {
-			Templates []apps.Template `json:"templates"`
-		}{Templates: templates})
+			Templates []AppTemplate `json:"templates"`
+		}{Templates: AppTemplates(b.Root())})
 	})
 
+	// Starts the creation and answers with it running: it is followed at GET /v1/apps/{name}. What
+	// is wrong with the request is answered right away.
+	jobs := apps.NewJobs()
 	mux.HandleFunc("POST /v1/apps", func(w http.ResponseWriter, r *http.Request) {
-		var body struct {
-			Name      string `json:"name"`
-			ParentDir string `json:"parent_dir"`
-			Type      string `json:"type"`
-			DB        bool   `json:"db"`
-			DBService string `json:"db_service"`
-			PHP       string `json:"php"`
-			Secured   bool   `json:"secured"`
-		}
+		var body AppCreate
 		if err := decodeBody(r, &body); err != nil {
 			writeError(w, statusFor(err), err)
 			return
 		}
 
-		_, err := apps.Create(r.Context(), apps.CreateRequest{
-			Root: b.Root(), Name: body.Name, ParentDir: body.ParentDir, Type: body.Type,
-			DB: body.DB, DBService: body.DBService, PHP: body.PHP, Secured: body.Secured,
+		job, err := jobs.Start(apps.CreateRequest{
+			Root: b.Root(), Name: body.Name, ParentDir: body.ParentDir, Template: body.Template,
+			DBService: body.DBService, PHP: body.PHP, Secured: body.Secured,
+			BinDirs: []string{filepath.Join(b.Root(), "bin")},
 			Services: func(context.Context) ([]apps.Database, error) {
 				return AppsDatabases(b.Services()), nil
 			},
@@ -66,18 +86,74 @@ func registerApps(mux *http.ServeMux, b Backend) {
 				})
 			},
 		})
-		if err != nil {
-			switch {
-			case errors.Is(err, apps.ErrInvalid):
-				writeError(w, http.StatusBadRequest, err)
-			case errors.Is(err, apps.ErrDownload):
-				writeError(w, http.StatusBadGateway, err)
-			default:
-				writeError(w, statusFor(err), err)
-			}
+		switch {
+		case errors.Is(err, apps.ErrInvalid):
+			writeError(w, http.StatusBadRequest, err)
+		case errors.Is(err, apps.ErrBusy):
+			writeError(w, http.StatusConflict, err)
+		case err != nil:
+			writeError(w, statusFor(err), err)
+		default:
+			writeJSON(w, http.StatusOK, job)
+		}
+	})
+	mux.HandleFunc("GET /v1/apps/{name}", func(w http.ResponseWriter, r *http.Request) {
+		job, ok := jobs.Status(r.PathValue("name"))
+		if !ok {
+			writeError(w, http.StatusNotFound, errors.New("Flock isn't creating an app of this name"))
 			return
 		}
-
-		writeJSON(w, http.StatusOK, b.Status())
+		writeJSON(w, http.StatusOK, job)
 	})
+	// Cancels a creation that runs: it then fails as cancelled, and what it made is removed.
+	mux.HandleFunc("DELETE /v1/apps/{name}", func(w http.ResponseWriter, r *http.Request) {
+		if !jobs.Cancel(r.PathValue("name")) {
+			writeError(w, http.StatusNotFound, errors.New("Flock isn't creating an app of this name"))
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+}
+
+// AppCreate asks for a new app: a folder Name in ParentDir made from Template ("" for the
+// default), served as a site. PHP is the version of a PHP site, DBService the service of a
+// template that takes a database; both "" for the default.
+type AppCreate struct {
+	Name      string `json:"name"`
+	ParentDir string `json:"parent_dir"`
+	Template  string `json:"template,omitempty"`
+	DBService string `json:"db_service,omitempty"`
+	PHP       string `json:"php,omitempty"`
+	Secured   bool   `json:"secured,omitempty"`
+}
+
+// AppJob is the creation of an app (see apps.Status).
+type AppJob = apps.Status
+
+// AppTemplates are the templates the daemon offers.
+func (c *Client) AppTemplates(ctx context.Context) ([]AppTemplate, error) {
+	var out struct {
+		Templates []AppTemplate `json:"templates"`
+	}
+	err := c.get(ctx, "/v1/apps/templates", &out)
+	return out.Templates, err
+}
+
+// CreateApp starts the creation of an app, which is then followed with AppJob.
+func (c *Client) CreateApp(ctx context.Context, req AppCreate) (AppJob, error) {
+	var out AppJob
+	err := c.send(ctx, http.MethodPost, "/v1/apps", req, &out)
+	return out, err
+}
+
+// AppJob is the creation of the app whose site has a name.
+func (c *Client) AppJob(ctx context.Context, name string) (AppJob, error) {
+	var out AppJob
+	err := c.get(ctx, "/v1/apps/"+url.PathEscape(name), &out)
+	return out, err
+}
+
+// CancelApp cancels the creation of the app whose site has a name.
+func (c *Client) CancelApp(ctx context.Context, name string) error {
+	return c.send(ctx, http.MethodDelete, "/v1/apps/"+url.PathEscape(name), nil, nil)
 }

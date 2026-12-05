@@ -39,7 +39,6 @@ public sealed class FlockClient : IDisposable
     // Adding Flock's Boost guideline runs `php artisan boost:update`, which boots the app.
     private static readonly TimeSpan BoostTimeout = TimeSpan.FromMinutes(2);
     // Creating an app may download and extract an archive like WordPress (CLI allows 2 min).
-    private static readonly TimeSpan AppCreateTimeout = TimeSpan.FromMinutes(3);
 
     private readonly HttpClient http;
     private readonly TimeProvider timeProvider;
@@ -81,13 +80,22 @@ public sealed class FlockClient : IDisposable
     public Task<Status> LinkSiteAsync(string path, string? name = null, string? domain = null, string? php = null, bool secured = false, CancellationToken cancellationToken = default) =>
         Send<Status>(HttpMethod.Post, "/v1/sites", new { path, name, domain, php, secured }, cancellationToken: cancellationToken);
 
-    /// <summary>Lists available templates from apps.conf.</summary>
+    /// <summary>The templates New App offers.</summary>
     public async Task<List<AppTemplate>> AppTemplatesAsync(CancellationToken cancellationToken = default) =>
         (await Get<AppTemplatesResponse>("/v1/apps/templates", cancellationToken: cancellationToken)).Templates;
 
-    /// <summary>Creates a new project directory from an apps.conf template and links it as a site.</summary>
-    public Task<Status> CreateAppAsync(string name, string parentDir, string type = "php", bool db = false, string? dbService = null, string? php = null, bool secured = false, CancellationToken cancellationToken = default) =>
-        Send<Status>(HttpMethod.Post, "/v1/apps", new { name, parent_dir = parentDir, type, db, db_service = dbService, php, secured }, timeout: AppCreateTimeout, cancellationToken: cancellationToken);
+    /// <summary>Starts the creation of an app from a template, which the daemon then runs: it answers with the creation running, and what is
+    /// wrong with the request right away. It is followed with AppJobAsync.</summary>
+    public Task<AppJob> CreateAppAsync(string name, string parentDir, string template, string? dbService = null, bool secured = false, CancellationToken cancellationToken = default) =>
+        Send<AppJob>(HttpMethod.Post, "/v1/apps", new { name, parent_dir = parentDir, template, db_service = dbService, secured }, cancellationToken: cancellationToken);
+
+    /// <summary>The creation of the app whose site has a name.</summary>
+    public Task<AppJob> AppJobAsync(string name, CancellationToken cancellationToken = default) =>
+        Get<AppJob>($"/v1/apps/{Escape(name)}", cancellationToken);
+
+    /// <summary>Cancels a running creation: the daemon removes what it made.</summary>
+    public Task CancelAppAsync(string name, CancellationToken cancellationToken = default) =>
+        Raw(HttpMethod.Delete, $"/v1/apps/{Escape(name)}", cancellationToken: cancellationToken);
 
     /// <summary>Switching the server or worker mode, or turning Reverb on or off, reloads the web server and may start a process, so it gets longer.</summary>
     public Task<Status> UpdateSiteAsync(string name, SiteChange change, CancellationToken cancellationToken = default) =>

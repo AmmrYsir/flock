@@ -627,30 +627,44 @@ public class ClientTests : IDisposable
     }
 
     [Fact]
-    public async Task ListsAppTemplatesAndCreatesApps()
+    public async Task ListsAppTemplatesAndFollowsACreation()
     {
-        var handler = new Handler(r => new HttpResponseMessage(HttpStatusCode.OK)
-        {
-            Content = new StringContent(r.Method == HttpMethod.Get
-                ? """{"templates":[{"name":"blank","requires_db":false},{"name":"wordpress","requires_db":true}]}"""
-                : """{"version":"dev","pid":1,"started_at":"2026-10-13T14:10:01Z","sites":[]}"""),
-        });
+        var handler = new Handler(r => r.Method == HttpMethod.Delete
+            ? new HttpResponseMessage(HttpStatusCode.NoContent)
+            : new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(r.RequestUri!.AbsolutePath.EndsWith("/templates", StringComparison.Ordinal)
+                    ? """{"templates":[{"key":"laravel-rust","name":"Laravel for Rust","site_type":"rust","requires_db":false},{"key":"wordpress","name":"WordPress","site_type":"php","requires_db":true}]}"""
+                    : r.Method == HttpMethod.Post
+                        ? """{"name":"my-blog","path":"C:\\Sites\\My Blog","template":"wordpress","state":"running","step":"downloading WordPress"}"""
+                        : """{"name":"my-blog","path":"C:\\Sites\\My Blog","template":"wordpress","state":"failed","error":"cancelled"}"""),
+            });
         using var client = new FlockClient(new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan }, WriteApiJson("http://127.0.0.1:1", "t"), clock);
 
         var templates = await client.AppTemplatesAsync();
         Assert.Equal(2, templates.Count);
+        Assert.Equal(("laravel-rust", "Laravel for Rust", "rust", false), (templates[0].Key, templates[0].Name, templates[0].SiteType, templates[0].RequiresDb));
         Assert.True(templates[1].RequiresDb);
 
-        await client.CreateAppAsync("my-blog", @"C:\Sites", "wordpress", db: true, dbService: "mysql", secured: true);
+        var started = await client.CreateAppAsync("My Blog", @"C:\Sites", "wordpress", dbService: "mysql", secured: true);
+        Assert.True(started.IsRunning);
+        Assert.Equal(("my-blog", @"C:\Sites\My Blog", "downloading WordPress"), (started.Name, started.Path, started.Step));
 
-        Assert.Equal(["GET /v1/apps/templates", "POST /v1/apps"], handler.Requests.Select(r => $"{r.Method} {r.RequestUri!.PathAndQuery}"));
-        Assert.Equal(TimeSpan.FromMinutes(3), handler.Timeouts[1]);
+        var ended = await client.AppJobAsync(started.Name);
+        Assert.False(ended.IsRunning);
+        Assert.False(ended.IsDone);
+        Assert.Equal("cancelled", ended.Error);
+        await client.CancelAppAsync(started.Name);
+
+        Assert.Equal(["GET /v1/apps/templates", "POST /v1/apps", "GET /v1/apps/my-blog", "DELETE /v1/apps/my-blog"],
+            handler.Requests.Select(r => $"{r.Method} {r.RequestUri!.PathAndQuery}"));
         using var payload = JsonDocument.Parse(handler.Bodies[1]);
-        Assert.Equal("my-blog", payload.RootElement.GetProperty("name").GetString());
+        Assert.Equal("My Blog", payload.RootElement.GetProperty("name").GetString());
         Assert.Equal(@"C:\Sites", payload.RootElement.GetProperty("parent_dir").GetString());
-        Assert.Equal("wordpress", payload.RootElement.GetProperty("type").GetString());
-        Assert.True(payload.RootElement.GetProperty("db").GetBoolean());
+        Assert.Equal("wordpress", payload.RootElement.GetProperty("template").GetString());
         Assert.Equal("mysql", payload.RootElement.GetProperty("db_service").GetString());
         Assert.True(payload.RootElement.GetProperty("secured").GetBoolean());
+        Assert.False(payload.RootElement.TryGetProperty("type", out _));
+        Assert.False(payload.RootElement.TryGetProperty("db", out _));
     }
 }

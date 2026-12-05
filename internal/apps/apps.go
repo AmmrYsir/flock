@@ -1,15 +1,11 @@
-// Package apps creates new project directories from templates configured in apps.conf.
+// Package apps makes new projects from templates (see Template) and registers them as Flock sites.
 package apps
 
 import (
 	"context"
-	"crypto/rand"
-	_ "embed"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"net/http"
-	"net/url"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -17,33 +13,18 @@ import (
 	"strings"
 	"time"
 
-	"flock/internal/archive"
 	"flock/internal/catalog"
 	"flock/internal/config"
-	"flock/internal/download"
 	"flock/internal/php"
+	"flock/internal/sitetype"
 )
-
-//go:embed apps.conf
-var defaultAppsConf string
-
-const downloadTimeout = 120 * time.Second
 
 var (
 	// ErrInvalid marks a bad project name, unknown template, destination conflict, or missing DB prerequisite.
 	ErrInvalid = errors.New("invalid app request")
 	// ErrDownload marks a template download or archive extraction failure.
 	ErrDownload = errors.New("template download failed")
-	// AllowedDBServices lists the database services supported during app creation, in fallback order.
-	AllowedDBServices = []string{"mysql", "mariadb"}
 )
-
-// Template is a single entry from apps.conf.
-type Template struct {
-	Name       string `json:"name"`
-	Target     string `json:"-"`
-	RequiresDB bool   `json:"requires_db"`
-}
 
 // Database describes a background database service available for app creation.
 type Database struct {
@@ -60,25 +41,74 @@ type CreateRequest struct {
 	Root      string
 	Name      string
 	ParentDir string
-	Type      string
-	DB        bool
+	// Template is a template's key, "" for Default.
+	Template string
+	// DBService picks the service of a template that takes a database, "" for the first that runs.
 	DBService string
-	PHP       string
-	Secured   bool
-	Services  func(context.Context) ([]Database, error)
-	SaveSite  func(config.Site) error
+	// PHP is the site's PHP version, for a template that makes a PHP site.
+	PHP     string
+	Secured bool
+	// BinDirs go first on PATH for the commands the template runs; Log is told what it does, and
+	// Step each step as it starts (see the Step constants).
+	BinDirs  []string
+	Log      io.Writer
+	Step     func(string)
+	Services func(context.Context) ([]Database, error)
+	SaveSite func(config.Site) error
 }
 
 // CreateResult reports the site and optional database set up by Create.
 type CreateResult struct {
-	Site         config.Site
-	Database     Database
-	WPConfigured bool
+	Site     config.Site
+	Database Database
+	// Configured is the file the template wrote the database's settings to, "" for none.
+	Configured string
 }
 
-// Create validates the request, prepares the project folder, creates an optional database, and
-// persists the site through req.SaveSite.
+// Steps of a creation, as CreateRequest.Step is told them. A template names its own.
+const (
+	StepLaravel   = "creating the Laravel app"
+	StepProject   = "setting up the project"
+	StepComposer  = "installing PHP packages"
+	StepJS        = "installing JS packages"
+	StepCompile   = "compiling the app"
+	StepAssets    = "building the assets"
+	StepWordPress = "downloading WordPress"
+	StepDatabase  = "creating the database"
+	StepSite      = "adding the site"
+)
+
+// Plan is a creation that was checked and can run: what it makes hasn't been touched yet.
+type Plan struct {
+	Site     config.Site
+	Template Template
+	req      CreateRequest
+	job      Job
+	database Database
+}
+
+// Create checks the request and runs it (see Prepare and Plan.Run).
 func Create(ctx context.Context, req CreateRequest) (CreateResult, error) {
+	plan, err := Prepare(ctx, req)
+	if err != nil {
+		return CreateResult{}, err
+	}
+	return plan.Run(ctx)
+}
+
+// Prepare checks the request without making anything: the name, the destination, the template and
+// what it takes (a PHP version that is installed, a database service that runs). What is wrong
+// with it is an ErrInvalid.
+func Prepare(ctx context.Context, req CreateRequest) (*Plan, error) {
+	plan, err := prepare(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	return &plan, nil
+}
+
+func prepare(ctx context.Context, req CreateRequest) (Plan, error) {
+	type CreateResult = Plan // what is wrong is returned with an empty plan
 	name, err := ValidateName(req.Name)
 	if err != nil {
 		return CreateResult{}, fmt.Errorf("%w: %w", ErrInvalid, err)
@@ -92,13 +122,13 @@ func Create(ctx context.Context, req CreateRequest) (CreateResult, error) {
 		return CreateResult{}, fmt.Errorf("%w: %s is not a directory", ErrInvalid, parentDir)
 	}
 
-	appType := req.Type
-	if strings.TrimSpace(appType) == "" {
-		appType = "php"
-	}
-	tmpl, err := Find(req.Root, appType)
+	tmpl, err := Find(req.Template)
 	if err != nil {
 		return CreateResult{}, fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
+	databased, takesDB := tmpl.(Databased)
+	if req.DBService != "" && !takesDB {
+		return CreateResult{}, fmt.Errorf("%w: the %s template doesn't take a database", ErrInvalid, tmpl.Key())
 	}
 
 	path := filepath.Join(parentDir, req.Name)
@@ -109,6 +139,9 @@ func Create(ctx context.Context, req CreateRequest) (CreateResult, error) {
 	}
 
 	if req.PHP != "" {
+		if tmpl.SiteType() != sitetype.PHP {
+			return CreateResult{}, fmt.Errorf("%w: the %s template doesn't make a PHP site, so it takes no PHP version", ErrInvalid, tmpl.Key())
+		}
 		installed, err := php.Installed(req.Root)
 		if err != nil {
 			return CreateResult{}, err
@@ -129,43 +162,67 @@ func Create(ctx context.Context, req CreateRequest) (CreateResult, error) {
 	if err := cfg.Upsert(site); err != nil {
 		return CreateResult{}, fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
+	scheme := "http"
+	if site.Secured {
+		scheme = "https"
+	}
 
 	var dbSvc Database
-	if req.DB || tmpl.RequiresDB || req.DBService != "" {
+	if takesDB {
 		if req.Services == nil {
-			return CreateResult{}, fmt.Errorf("%w: no running database service found: install or start mysql or mariadb", ErrInvalid)
+			return CreateResult{}, noDatabase(databased.Engines())
 		}
 		services, err := req.Services(ctx)
 		if err != nil {
 			return CreateResult{}, err
 		}
-		dbSvc, err = SelectDatabase(services, req.DBService)
+		dbSvc, err = SelectDatabase(services, databased.Engines(), req.DBService)
 		if err != nil {
 			return CreateResult{}, err
 		}
 	}
 
-	if err := CreateDir(ctx, nil, path, tmpl); err != nil {
+	step := req.Step
+	if step == nil {
+		step = func(string) {}
+	}
+	job := Job{Root: req.Root, Dir: path, Origin: scheme + "://" + cfg.Domain(site), BinDirs: req.BinDirs, Log: req.Log, Step: step}
+	return Plan{Site: site, Template: tmpl, req: req, job: job, database: dbSvc}, nil
+}
+
+// Run has the template make the project folder, creates the database of a template that takes
+// one, and persists the site through SaveSite. A project that isn't finished is removed; one whose
+// site couldn't be saved is kept, and the error names it.
+func (p *Plan) Run(ctx context.Context) (CreateResult, error) {
+	path, name := p.Site.Path, p.Site.Name
+	if err := p.Template.Create(ctx, p.job); err != nil {
+		_ = os.RemoveAll(path)
 		return CreateResult{}, err
 	}
 
-	var wpConfigured bool
-	if dbSvc.ID != "" {
+	var configured string
+	if databased, ok := p.Template.(Databased); ok {
+		p.job.step(StepDatabase)
 		dbCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 		defer cancel()
-		wpConfigured, err = SetupDatabase(dbCtx, req.Root, dbSvc.ID, dbSvc.Version, dbSvc.Port, path, name)
-		if err != nil {
+		if err := catalog.CreateDatabase(dbCtx, p.req.Root, p.database.ID, p.database.Version, p.database.Port, name); err != nil {
 			_ = os.RemoveAll(path)
-			return CreateResult{}, err
+			return CreateResult{}, fmt.Errorf("creating database %s failed: %w", name, err)
+		}
+		var err error
+		if configured, err = databased.UseDatabase(path, name, p.database.Port); err != nil {
+			_ = os.RemoveAll(path)
+			return CreateResult{}, fmt.Errorf("configuring the database failed: %w", err)
 		}
 	}
 
-	if req.SaveSite != nil {
-		if err := req.SaveSite(site); err != nil {
+	if p.req.SaveSite != nil {
+		p.job.step(StepSite)
+		if err := p.req.SaveSite(p.Site); err != nil {
 			return CreateResult{}, fmt.Errorf("project created at %s, but %w", path, err)
 		}
 	}
-	return CreateResult{Site: site, Database: dbSvc, WPConfigured: wpConfigured}, nil
+	return CreateResult{Site: p.Site, Database: p.database, Configured: configured}, nil
 }
 
 // ValidateName checks a project folder name and returns its normalized site hostname.
@@ -201,12 +258,13 @@ func SamePath(a, b string) bool {
 	return errA == nil && errB == nil && os.SameFile(ia, ib)
 }
 
-// SelectDatabase chooses a running MySQL or MariaDB service (explicitly requested or first active).
-func SelectDatabase(services []Database, dbService string) (Database, error) {
+// SelectDatabase chooses a running service of engines (the preferred first): the one asked for,
+// or the first that runs.
+func SelectDatabase(services []Database, engines []string, dbService string) (Database, error) {
 	if dbService != "" {
 		dbID := strings.ToLower(strings.TrimSpace(dbService))
-		if !slices.Contains(AllowedDBServices, dbID) {
-			return Database{}, fmt.Errorf("%w: unsupported database service %q: use %s", ErrInvalid, dbService, strings.Join(AllowedDBServices, " or "))
+		if !slices.Contains(engines, dbID) {
+			return Database{}, fmt.Errorf("%w: unsupported database service %q: use %s", ErrInvalid, dbService, strings.Join(engines, " or "))
 		}
 		i := slices.IndexFunc(services, func(x Database) bool { return x.ID == dbID })
 		switch {
@@ -217,289 +275,15 @@ func SelectDatabase(services []Database, dbService string) (Database, error) {
 		}
 		return services[i], nil
 	}
-	for _, id := range AllowedDBServices {
+	for _, id := range engines {
 		i := slices.IndexFunc(services, func(x Database) bool { return x.ID == id })
 		if i >= 0 && services[i].Installed && services[i].Running {
 			return services[i], nil
 		}
 	}
-	return Database{}, fmt.Errorf("%w: no running database service found: install or start mysql or mariadb", ErrInvalid)
+	return Database{}, noDatabase(engines)
 }
 
-// Load returns all configured templates sorted by name, merging <root>/apps.conf over the built-ins.
-func Load(root string) ([]Template, error) {
-	byName, err := loadMap(root)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]Template, 0, len(byName))
-	for _, tmpl := range byName {
-		out = append(out, tmpl)
-	}
-	slices.SortFunc(out, func(a, b Template) int {
-		return strings.Compare(a.Name, b.Name)
-	})
-	return out, nil
-}
-
-// Find resolves template name from the built-in and <root>/apps.conf definitions.
-func Find(root, name string) (Template, error) {
-	byName, err := loadMap(root)
-	if err != nil {
-		return Template{}, err
-	}
-	key := strings.ToLower(strings.TrimSpace(name))
-	tmpl, ok := byName[key]
-	if !ok {
-		names := make([]string, 0, len(byName))
-		for k := range byName {
-			names = append(names, k)
-		}
-		slices.Sort(names)
-		return Template{}, fmt.Errorf("unsupported app type %q: available types are %s", name, strings.Join(names, ", "))
-	}
-	return tmpl, nil
-}
-
-func loadMap(root string) (map[string]Template, error) {
-	templates := make(map[string]Template)
-	if err := Parse(defaultAppsConf, templates); err != nil {
-		return nil, fmt.Errorf("built-in apps.conf: %w", err)
-	}
-	if root == "" {
-		return templates, nil
-	}
-	customPath := filepath.Join(root, "apps.conf")
-	data, err := os.ReadFile(customPath)
-	if errors.Is(err, os.ErrNotExist) {
-		return templates, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	if err := Parse(string(data), templates); err != nil {
-		return nil, fmt.Errorf("%s: %w", customPath, err)
-	}
-	return templates, nil
-}
-
-// Parse reads apps.conf key=value entries into dst, skipping blank lines, comments, and --- separators.
-func Parse(src string, dst map[string]Template) error {
-	src = strings.TrimPrefix(src, "\ufeff")
-	for i, raw := range strings.Split(src, "\n") {
-		line := strings.TrimSpace(raw)
-		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";") || strings.HasPrefix(line, "---") {
-			continue
-		}
-		k, v, ok := strings.Cut(line, "=")
-		if !ok {
-			return fmt.Errorf("line %d: expected key=value", i+1)
-		}
-		key := strings.ToLower(strings.TrimSpace(k))
-		if !validKey(key) {
-			return fmt.Errorf("line %d: invalid template key %q", i+1, strings.TrimSpace(k))
-		}
-		target, opts, hasOpts := strings.Cut(strings.TrimSpace(v), "|")
-		tmpl := Template{Name: key, Target: strings.TrimSpace(target)}
-		if hasOpts {
-			for _, opt := range strings.FieldsFunc(opts, func(r rune) bool { return r == ',' || r == ' ' || r == '\t' }) {
-				switch strings.ToLower(opt) {
-				case "db":
-					tmpl.RequiresDB = true
-				default:
-					return fmt.Errorf("line %d: unknown template option %q", i+1, opt)
-				}
-			}
-		}
-		dst[key] = tmpl
-	}
-	return nil
-}
-
-func validKey(key string) bool {
-	if key == "" {
-		return false
-	}
-	for i := range len(key) {
-		c := key[i]
-		if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-') {
-			return false
-		}
-	}
-	return true
-}
-
-// CreateDir populates path from tmpl inside a sibling temporary directory before publishing it into place
-// without replacing an existing destination.
-func CreateDir(ctx context.Context, client *http.Client, path string, tmpl Template) error {
-	tmpDir, err := os.MkdirTemp(filepath.Dir(path), ".flock-app-*")
-	if err != nil {
-		return fmt.Errorf("create project directory: %w", err)
-	}
-	defer os.RemoveAll(tmpDir)
-
-	if err := prepareTemplate(ctx, client, tmpDir, tmpl.Target); err != nil {
-		return err
-	}
-
-	if err := os.Mkdir(path, 0o755); err != nil {
-		if errors.Is(err, os.ErrExist) {
-			return fmt.Errorf("%w: destination %s already exists", ErrInvalid, path)
-		}
-		return fmt.Errorf("create project directory: %w", err)
-	}
-
-	published := false
-	defer func() {
-		if !published {
-			_ = os.RemoveAll(path)
-		}
-	}()
-
-	entries, err := os.ReadDir(tmpDir)
-	if err != nil {
-		return fmt.Errorf("create project directory: %w", err)
-	}
-	for _, entry := range entries {
-		if err := os.Rename(filepath.Join(tmpDir, entry.Name()), filepath.Join(path, entry.Name())); err != nil {
-			return fmt.Errorf("create project directory: %w", err)
-		}
-	}
-	published = true
-	return nil
-}
-
-// SetupDatabase creates database name in the running MySQL or MariaDB service and writes
-// wp-config.php when wp-config-sample.php is present.
-func SetupDatabase(ctx context.Context, root, dbID, dbVersion string, dbPort int, path, name string) (bool, error) {
-	if err := catalog.CreateDatabase(ctx, root, dbID, dbVersion, dbPort, name); err != nil {
-		return false, fmt.Errorf("creating database %s failed: %w", name, err)
-	}
-	configured, err := ConfigureWPConfig(path, name, dbPort)
-	if err != nil {
-		return false, fmt.Errorf("configuring wp-config.php failed: %w", err)
-	}
-	return configured, nil
-}
-
-func prepareTemplate(ctx context.Context, client *http.Client, dir, spec string) error {
-	switch {
-	case spec == "":
-		return nil
-	case strings.EqualFold(spec, "index.php"):
-		if err := os.WriteFile(filepath.Join(dir, "index.php"), []byte("<?php\n\necho 'Hello from Flock!';\n"), 0o644); err != nil {
-			return fmt.Errorf("write index.php: %w", err)
-		}
-		return nil
-	case isHTTPURL(spec):
-		return downloadAndExtract(ctx, client, spec, dir)
-	case archive.IsArchive(spec):
-		if _, err := os.Stat(spec); err != nil {
-			return err
-		}
-		if err := archive.Extract(spec, dir); err != nil {
-			return fmt.Errorf("%w: %w", ErrDownload, err)
-		}
-		return nil
-	default:
-		return fmt.Errorf("%w: unsupported template target %q: use empty, index.php, an http(s) URL, or a .zip/.tar.gz/.tgz path", ErrInvalid, spec)
-	}
-}
-
-func isHTTPURL(s string) bool {
-	lower := strings.ToLower(s)
-	return strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://")
-}
-
-func downloadAndExtract(ctx context.Context, client *http.Client, rawURL, dir string) error {
-	u, err := url.Parse(rawURL)
-	if err != nil {
-		return fmt.Errorf("%w: invalid template URL %q: %w", ErrInvalid, rawURL, err)
-	}
-	if !archive.IsArchive(u.Path) {
-		return fmt.Errorf("%w: template URL %q must point to a .zip, .tar.gz or .tgz archive", ErrInvalid, rawURL)
-	}
-
-	if _, hasDeadline := ctx.Deadline(); !hasDeadline {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, downloadTimeout)
-		defer cancel()
-	}
-
-	f, err := os.CreateTemp("", "flock-app-*"+archiveSuffix(u.Path))
-	if err != nil {
-		return err
-	}
-	file := f.Name()
-	defer os.Remove(file)
-	if err := f.Close(); err != nil {
-		return err
-	}
-
-	if err := download.File(ctx, client, rawURL, file, "", nil); err != nil {
-		return fmt.Errorf("%w: download template: %w", ErrDownload, err)
-	}
-	if err := archive.Extract(file, dir); err != nil {
-		return fmt.Errorf("%w: %w", ErrDownload, err)
-	}
-	return nil
-}
-
-func archiveSuffix(name string) string {
-	lower := strings.ToLower(name)
-	for _, ext := range []string{".tar.gz", ".tgz", ".zip"} {
-		if strings.HasSuffix(lower, ext) {
-			return ext
-		}
-	}
-	return ""
-}
-
-// ConfigureWPConfig writes wp-config.php from wp-config-sample.php when present, filling the local
-// MySQL/MariaDB database, credentials and random keys so the web installer only asks for site details.
-func ConfigureWPConfig(dir, database string, port int) (bool, error) {
-	dest := filepath.Join(dir, "wp-config.php")
-	if _, err := os.Stat(dest); err == nil {
-		return false, nil
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return false, err
-	}
-
-	data, err := os.ReadFile(filepath.Join(dir, "wp-config-sample.php"))
-	if errors.Is(err, os.ErrNotExist) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-
-	content := string(data)
-	replacements := [][2]string{
-		{"'database_name_here'", "'" + database + "'"},
-		{"'username_here'", "'root'"},
-		{"'password_here'", "''"},
-		{"'localhost'", fmt.Sprintf("'127.0.0.1:%d'", port)},
-	}
-	pairs := make([]string, 0, len(replacements)*2)
-	for _, r := range replacements {
-		if strings.Count(content, r[0]) != 1 {
-			return false, nil
-		}
-		pairs = append(pairs, r[0], r[1])
-	}
-	content = strings.NewReplacer(pairs...).Replace(content)
-
-	const saltPlaceholder = "put your unique phrase here"
-	for strings.Contains(content, saltPlaceholder) {
-		var key [32]byte
-		if _, err := rand.Read(key[:]); err != nil {
-			return false, err
-		}
-		content = strings.Replace(content, saltPlaceholder, hex.EncodeToString(key[:]), 1)
-	}
-
-	if err := os.WriteFile(dest, []byte(content), 0o600); err != nil {
-		return false, err
-	}
-	return true, nil
+func noDatabase(engines []string) error {
+	return fmt.Errorf("%w: no running database service found: install or start %s", ErrInvalid, strings.Join(engines, " or "))
 }

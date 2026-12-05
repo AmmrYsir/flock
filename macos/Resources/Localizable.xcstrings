@@ -13105,24 +13105,24 @@
         }
       }
     },
-    "sites.new_app_db" : {
+    "sites.new_app_creating" : {
       "localizations" : {
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Vytvořit databázi MySQL nebo MariaDB"
+            "value" : "Vytváření aplikace…"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Create MySQL or MariaDB database"
+            "value" : "Creating the app…"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Crear base de datos MySQL o MariaDB"
+            "value" : "Creando la aplicación…"
           }
         }
       }
@@ -13171,6 +13171,29 @@
         }
       }
     },
+    "sites.new_app_downloads %@" : {
+      "comment" : "{name}: a toolchain, such as Rust or Go",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "První aplikace tohoto typu také stáhne %@, což trvá několik minut."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The first app of this kind also downloads %@, which takes a few minutes."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La primera aplicación de este tipo también descarga %@, lo que tarda unos minutos."
+          }
+        }
+      }
+    },
     "sites.new_app_folder" : {
       "localizations" : {
         "cs" : {
@@ -13189,28 +13212,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Carpeta"
-          }
-        }
-      }
-    },
-    "sites.new_app_hint_no_db" : {
-      "localizations" : {
-        "cs" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nebyla zjištěna žádná běžící služba MySQL nebo MariaDB (spusťte ji ve Službách)."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No running MySQL or MariaDB service detected (start one in Services)."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No se detectó ningún servicio MySQL o MariaDB en ejecución (inicia uno en Servicios)."
           }
         }
       }
@@ -13255,6 +13256,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Servir mediante HTTPS"
+          }
+        }
+      }
+    },
+    "sites.new_app_load_error" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nepodařilo se načíst šablony aplikací"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't load app templates"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudieron cargar las plantillas"
           }
         }
       }

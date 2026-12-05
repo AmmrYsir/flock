@@ -921,68 +921,107 @@ public struct LogEntry: Decodable, Sendable, Equatable, Identifiable {
     }
 }
 
-/// One template entry from GET /v1/apps/templates (apps.conf).
+/// A template New App offers, from GET /v1/apps/templates (api.AppTemplate): the daemon names
+/// them, so the app keeps no list of its own.
 public struct AppTemplate: Decodable, Sendable, Equatable, Identifiable {
+    /// What a creation is asked for with: "laravel-rust".
+    public var key: String
+    /// How the template is shown: "Laravel for Rust".
     public var name: String
+    /// The key of the type of site it makes.
+    public var siteType: String
+    /// Whether it takes a running MySQL or MariaDB.
     public var requiresDb: Bool
+    /// What its first app has Flock download before it is made, which takes a few minutes: a
+    /// toolchain that isn't installed yet ("Rust"), "" when there is nothing.
+    public var downloads: String
 
-    public var id: String { name }
+    public var id: String { key }
 
-    public static let builtInDefaults: [AppTemplate] = [
-        AppTemplate(name: "blank"),
-        AppTemplate(name: "php"),
-        AppTemplate(name: "wordpress", requiresDb: true),
-    ]
-
-    public init(name: String, requiresDb: Bool = false) {
+    public init(key: String, name: String, siteType: String = "php", requiresDb: Bool = false, downloads: String = "") {
+        self.key = key
         self.name = name
+        self.siteType = siteType
         self.requiresDb = requiresDb
+        self.downloads = downloads
     }
 
-    enum CodingKeys: String, CodingKey { case name, requiresDb }
+    enum CodingKeys: String, CodingKey { case key, name, siteType, requiresDb, downloads }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        key = try c.decodeIfPresent(String.self, forKey: .key) ?? ""
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? key
+        siteType = try c.decodeIfPresent(String.self, forKey: .siteType) ?? "php"
+        requiresDb = try c.decodeIfPresent(Bool.self, forKey: .requiresDb) ?? false
+        downloads = try c.decodeIfPresent(String.self, forKey: .downloads) ?? ""
+    }
+}
+
+/// The creation of an app (api.AppJob): POST /v1/apps starts it, GET /v1/apps/{name} follows it.
+public struct AppJob: Decodable, Sendable, Equatable {
+    /// The site's name, which the creation is followed and cancelled by.
+    public var name: String
+    public var path: String
+    /// "running", "done" or "failed".
+    public var state: String
+    /// What a running creation does now, in the daemon's words.
+    public var step: String
+    /// Why it failed.
+    public var error: String
+
+    public var isRunning: Bool { state == "running" }
+    public var isDone: Bool { state == "done" }
+
+    public init(name: String, path: String = "", state: String, step: String = "", error: String = "") {
+        self.name = name
+        self.path = path
+        self.state = state
+        self.step = step
+        self.error = error
+    }
+
+    enum CodingKeys: String, CodingKey { case name, path, state, step, error }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
-        requiresDb = try c.decodeIfPresent(Bool.self, forKey: .requiresDb) ?? false
+        path = try c.decodeIfPresent(String.self, forKey: .path) ?? ""
+        state = try c.decodeIfPresent(String.self, forKey: .state) ?? ""
+        step = try c.decodeIfPresent(String.self, forKey: .step) ?? ""
+        error = try c.decodeIfPresent(String.self, forKey: .error) ?? ""
     }
 }
 
-/// POST /v1/apps.
+/// POST /v1/apps (api.AppCreate).
 public struct CreateAppRequest: Encodable, Sendable, Equatable {
     public var name: String
     public var parentDir: String
-    public var type: String
-    public var db: Bool
+    /// A template's key.
+    public var template: String
+    /// The service of a template that takes a database, nil for the first that runs.
     public var dbService: String?
-    public var php: String?
     public var secured: Bool
 
     public init(
         name: String,
         parentDir: String,
-        type: String = "php",
-        db: Bool = false,
+        template: String,
         dbService: String? = nil,
-        php: String? = nil,
         secured: Bool = false
     ) {
         self.name = name
         self.parentDir = parentDir
-        self.type = type
-        self.db = db
+        self.template = template
         self.dbService = dbService
-        self.php = php
         self.secured = secured
     }
 
     enum CodingKeys: String, CodingKey {
         case name
         case parentDir = "parent_dir"
-        case type
-        case db
+        case template
         case dbService = "db_service"
-        case php
         case secured
     }
 

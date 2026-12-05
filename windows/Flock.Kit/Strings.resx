@@ -1927,17 +1927,21 @@ Quit the app anyway? Flock keeps running.</value>
     <data name="Sites_NewAppCreate" xml:space="preserve">
         <value>Create</value>
     </data>
-    <data name="Sites_NewAppDb" xml:space="preserve">
-        <value>Create MySQL or MariaDB database</value>
+    <data name="Sites_NewAppCreating" xml:space="preserve">
+        <value>Creating the app…</value>
+    </data>
+    <data name="Sites_NewAppDbService" xml:space="preserve">
+        <value>Database service</value>
     </data>
     <data name="Sites_NewAppDbServiceAuto" xml:space="preserve">
         <value>Auto (MySQL or MariaDB)</value>
     </data>
+    <data name="Sites_NewAppDownloads" xml:space="preserve">
+        <value>The first app of this kind also downloads {0}, which takes a few minutes.</value>
+        <comment>{0}: a toolchain, such as Rust or Go</comment>
+    </data>
     <data name="Sites_NewAppFolder" xml:space="preserve">
         <value>Folder</value>
-    </data>
-    <data name="Sites_NewAppHintNoDb" xml:space="preserve">
-        <value>No running MySQL or MariaDB service detected (start one in Services).</value>
     </data>
     <data name="Sites_NewAppHintRequiresDb" xml:space="preserve">
         <value>This template requires MySQL or MariaDB to be running (start one in Services).</value>
