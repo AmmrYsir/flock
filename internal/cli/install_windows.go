@@ -219,11 +219,23 @@ func installService(root, bin string) error {
 		return installRunKey(exe, args)
 	}
 	removeRunKey()
-	// An update of a stopped Flock leaves it stopped: `flock start` runs the task.
+	// An update of a stopped Flock leaves it stopped, and not started at the next logon either:
+	// `flock start` runs the task.
 	if isStopped(root) {
+		setTaskEnabled(false)
 		return nil
 	}
 	return runTask(root)
+}
+
+// setTaskEnabled turns the scheduled task's logon start on or off: while Flock is stopped, nothing
+// of it runs at logon. The user's own task, so no administrator rights are needed.
+func setTaskEnabled(on bool) {
+	flag := "/DISABLE"
+	if on {
+		flag = "/ENABLE"
+	}
+	_ = exec.Command("schtasks", "/Change", "/TN", taskName, flag).Run()
 }
 
 // daemonLauncher returns flockd.exe: the launcher shipped (and signed) next to the running flock.exe,
@@ -251,6 +263,8 @@ func daemonLauncher(bin string) ([]byte, error) {
 // before the task's program has started, so without waiting, a flockd.exe that Windows refuses to
 // run (Smart App Control, an App Control policy) would look like a running daemon.
 func runTask(root string) error {
+	// A disabled task (Flock was stopped) doesn't run.
+	setTaskEnabled(true)
 	before, _ := taskLastRun()
 	if out, err := exec.Command("schtasks", "/Run", "/TN", taskName).CombinedOutput(); err != nil {
 		return fmt.Errorf("start the daemon: %v: %s", err, bytes.TrimSpace(out))
@@ -537,8 +551,16 @@ func shutDownDaemon(root string) bool {
 // before to be gone, so there is nothing to start a second time.
 func serviceUnloaded() bool { return false }
 
-// stayStopped: the watchdog ends when the daemon exits cleanly, and the task with it.
-func stayStopped(string) {}
+// stayStopped: the watchdog ends when the daemon exits cleanly, and the task with it. A Flock
+// stopped before stopDaemon turned the task off gets it turned off here, for the next logons, and
+// its helper (which started with Windows) stopped.
+func stayStopped(root string) {
+	if !isStopped(root) || !taskInstalled() {
+		return
+	}
+	setTaskEnabled(false)
+	_ = hosts.StopHelper()
+}
 
 // stopDaemon stops the daemon and everything it runs, until restartService starts it: it asks the
 // daemon to stop, then ends the scheduled task and whatever is left.
@@ -552,6 +574,15 @@ func stopDaemon() error {
 	stopDaemonProcess()
 	if !waitDaemonGone(root) {
 		return fmt.Errorf("the daemon still answers after 10s — see `flock logs daemon`")
+	}
+	// Nothing of a stopped Flock runs: not the hosts helper, and nothing at the next logon. A helper
+	// set up before the user could stop it (HelperRevision 1) keeps running until `flock install`
+	// replaces it (see hosts.StopHelper).
+	if err := hosts.StopHelper(); err != nil {
+		fmt.Println("! " + err.Error())
+	}
+	if taskInstalled() {
+		setTaskEnabled(false)
 	}
 	return nil
 }
@@ -615,7 +646,10 @@ func ensurePrivileged(cmd *cobra.Command, s *state, _ string, ca *certs.CA) erro
 	blocked := hosts.BlockedExe(s.root, helperBin)
 	// The installed helper is replaced only when it does something else (HelperRevision): every
 	// release's build differs, and replacing it needs administrator permission.
-	helperOK := blocked || helper.Configured(source, s.cfg.TLD) && helper.Running && helper.Revision == hosts.HelperRevision
+	// It runs while Flock does (the daemon starts it): a stopped Flock's isn't running.
+	stopped := isStopped(s.root)
+	helperOK := blocked || helper.Configured(source, s.cfg.TLD) && helper.Revision == hosts.HelperRevision &&
+		(helper.Running || stopped || hosts.StartHelper() == nil)
 	trusted := exec.Command("certutil", "-store", "Root", ca.Fingerprint()).Run() == nil
 	ruleOK := dns.NRPTInstalled(s.cfg.TLD)
 
@@ -637,7 +671,12 @@ func ensurePrivileged(cmd *cobra.Command, s *state, _ string, ca *certs.CA) erro
 		return nil
 	}
 
-	args := []string{"privileged-setup", "--tld", s.cfg.TLD, "--ca", ca.CertPath(), "--source", source}
+	sid, err := currentUserSID()
+	if err != nil {
+		return err
+	}
+	// The SID: the elevated process may run as another user (an administrator's credentials).
+	args := []string{"privileged-setup", "--tld", s.cfg.TLD, "--ca", ca.CertPath(), "--source", source, "--user-sid", sid}
 	if blocked {
 		cmd.Println("→ setting up DNS for *." + s.cfg.TLD + " and the local CA (Windows asks for permission)…")
 		args = append(args, "--no-helper")
@@ -655,9 +694,22 @@ func ensurePrivileged(cmd *cobra.Command, s *state, _ string, ca *certs.CA) erro
 		return fmt.Errorf("privileged setup: %w", err)
 	case !blocked:
 		hosts.ClearBlocked(s.root)
+		// The setup starts the helper once, to see that Windows runs it; a stopped Flock's doesn't run.
+		if stopped {
+			_ = hosts.StopHelper()
+		}
 	}
 	done()
 	return nil
+}
+
+// currentUserSID is the SID of the user flock runs as, as a string.
+func currentUserSID() (string, error) {
+	u, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		return "", fmt.Errorf("current user: %w", err)
+	}
+	return u.User.Sid.String(), nil
 }
 
 // bundledHelper returns the running flock.exe and the flock-helper.exe next to it, which the
@@ -764,7 +816,7 @@ func runElevated(exe string, args ...string) error {
 }
 
 func newPrivilegedSetupCommand() *cobra.Command {
-	var tld, caPath, source, resultFile string
+	var tld, caPath, source, userSID, resultFile string
 	var remove, noHelper bool
 
 	cmd := &cobra.Command{
@@ -773,7 +825,7 @@ func newPrivilegedSetupCommand() *cobra.Command {
 		Hidden: true,
 		Args:   cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			err := privilegedSetup(tld, caPath, source, remove, noHelper)
+			err := privilegedSetup(tld, caPath, source, userSID, remove, noHelper)
 			if resultFile != "" && err != nil {
 				_ = os.WriteFile(resultFile, []byte(err.Error()), 0o644)
 			}
@@ -784,6 +836,7 @@ func newPrivilegedSetupCommand() *cobra.Command {
 	cmd.Flags().StringVar(&tld, "tld", "", "")
 	cmd.Flags().StringVar(&caPath, "ca", "", "")
 	cmd.Flags().StringVar(&source, "source", "", "")
+	cmd.Flags().StringVar(&userSID, "user-sid", "", "")
 	cmd.Flags().StringVar(&resultFile, "result-file", "", "")
 	cmd.Flags().BoolVar(&remove, "remove", false, "")
 	cmd.Flags().BoolVar(&noHelper, "no-helper", false, "")
@@ -794,7 +847,7 @@ func newPrivilegedSetupCommand() *cobra.Command {
 // everything else is set up. It crosses the process boundary as its message (see runElevated).
 var errHelperBlocked = errors.New("hosts helper blocked by Windows")
 
-func privilegedSetup(tld, caPath, source string, remove, noHelper bool) error {
+func privilegedSetup(tld, caPath, source, userSID string, remove, noHelper bool) error {
 	if !windows.GetCurrentProcessToken().IsElevated() {
 		return errors.New("must run as administrator")
 	}
@@ -832,7 +885,7 @@ func privilegedSetup(tld, caPath, source string, remove, noHelper bool) error {
 	if err != nil {
 		return err
 	}
-	if err := hosts.InstallHelper(filepath.Join(filepath.Dir(self), hosts.HelperName), source, tld); err != nil {
+	if err := hosts.InstallHelper(filepath.Join(filepath.Dir(self), hosts.HelperName), source, tld, userSID); err != nil {
 		if hosts.IsBlocked(err) {
 			// Don't leave a service behind that can never start (or an older helper's stale entries).
 			_ = hosts.RemoveHelper()

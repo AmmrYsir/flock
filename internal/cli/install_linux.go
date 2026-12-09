@@ -20,6 +20,7 @@ import (
 	"flock/internal/certs"
 	"flock/internal/dns"
 	"flock/internal/node"
+	"flock/internal/paths"
 )
 
 // serviceStarts says when the system unit starts the daemon.
@@ -273,11 +274,15 @@ func dropInPath(name string) string {
 }
 
 // instanceDropIn runs bin's daemon with root as its data dir and the PATH `flock install` gives
-// the shell, logging where `flock logs daemon` reads.
+// the shell, logging where `flock logs daemon` reads. While Flock is stopped (paths.Stopped),
+// systemd doesn't start the daemon at all, also not with the computer.
 func instanceDropIn(root, bin string) string {
 	path := strings.Join([]string{filepath.Join(root, "bin"), node.GlobalBin(node.CurrentGlobalDir(root)),
 		"/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin"}, ":")
-	return managedMarker + "\n[Service]\n" +
+	return managedMarker + "\n[Unit]\n" +
+		// A condition's path isn't quoted or unescaped; only its specifiers are expanded.
+		"ConditionPathExists=!" + strings.ReplaceAll(paths.Stopped(root), "%", "%%") + "\n" +
+		"[Service]\n" +
 		"Environment=" + systemdQuote("FLOCK_HOME="+root, false) + " " + systemdQuote("PATH="+path, false) + "\n" +
 		"ExecStart=\n" +
 		"ExecStart=" + systemdQuote(bin, true) + " daemon --log-file " + systemdQuote(filepath.Join(root, "log", "daemon.log"), true) + "\n"
@@ -360,8 +365,9 @@ func stopDaemon() error {
 	return uninstallService()
 }
 
-// stayStopped stops the unit a stopped Flock was started by (with the computer): systemd would
-// start a daemon that only exits again and again (Restart=always). Stopping ends this process.
+// stayStopped stops the unit a stopped Flock was started by (with the computer, through a drop-in
+// from before instanceDropIn's condition): systemd would start a daemon that only exits again and
+// again (Restart=always). Stopping ends this process.
 func stayStopped(root string) {
 	name, err := serviceUser()
 	// Not for a daemon run by hand, or when `flock start` came in between.

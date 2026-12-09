@@ -500,7 +500,7 @@ msgid "general.restarting"
 msgstr "Restartuje se…"
 
 msgid "general.shows_the_flock_icon_in"
-msgstr "Po přihlášení zobrazí ikonu Flocku v oznamovací oblasti. Samotný démon se spouští vždy spolu s počítačem."
+msgstr "Po přihlášení zobrazí ikonu Flocku v oznamovací oblasti. Samotný Flock se spouští spolu s počítačem, pokud jste ho neukončili."
 
 msgid "general.sites_in_path_are_no"
 msgstr "Weby ve složce {path} se přestanou obsluhovat. Složka ani její projekty se nezmění."

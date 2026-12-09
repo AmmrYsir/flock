@@ -513,7 +513,7 @@ msgid "general.restarting"
 msgstr "Restarting…"
 
 msgid "general.shows_the_flock_icon_in"
-msgstr "Shows the Flock icon in the tray when you log in. The daemon itself always starts with your computer."
+msgstr "Shows the Flock icon in the tray when you log in. Flock itself starts with your computer unless you quit it."
 
 msgid "general.sites_in_path_are_no"
 msgstr "The sites in {path} are no longer served. The folder and its projects are not touched."

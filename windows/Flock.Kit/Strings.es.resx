@@ -582,7 +582,7 @@ Encontrarás los detalles en %LocalAppData%\Flock\tray.log.</value>
         <value>Abrir Flock al iniciar sesión</value>
     </data>
     <data name="General_OpenAtSignInDescription" xml:space="preserve">
-        <value>Muestra el icono de Flock en el área de notificación al iniciar sesión. El demonio siempre se inicia al iniciar sesión.</value>
+        <value>Muestra el icono de Flock en el área de notificación al iniciar sesión. Flock se inicia al iniciar sesión, salvo que hayas salido de él.</value>
     </data>
     <data name="General_Pid" xml:space="preserve">
         <value>PID {0}</value>

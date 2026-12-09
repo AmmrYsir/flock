@@ -166,16 +166,30 @@ func installService(root, bin string) error {
 
 	domain := "gui/" + strconv.Itoa(os.Getuid())
 	stopService(domain)
-	// An update of a stopped Flock leaves it stopped: `flock start` loads the agent.
+	// An update of a stopped Flock leaves it stopped, and not started at the next login either:
+	// `flock start` loads the agent.
 	if isStopped(root) {
+		disableAgent(domain)
 		return nil
 	}
 	return bootstrapService(domain, path)
 }
 
-// bootstrapService loads the agent. bootout returns before launchd has fully released the job, so
-// bootstrap can briefly fail with EIO right after it.
+// disableAgent keeps launchd from loading the agent at login while Flock is stopped, so nothing of
+// it runs then; launchd remembers this until enableAgent.
+func disableAgent(domain string) {
+	_ = exec.Command("launchctl", "disable", domain+"/"+launchLabel).Run()
+}
+
+// enableAgent lets launchd load the agent again, at login and on bootstrap.
+func enableAgent(domain string) {
+	_ = exec.Command("launchctl", "enable", domain+"/"+launchLabel).Run()
+}
+
+// bootstrapService enables and loads the agent. bootout returns before launchd has fully released
+// the job, so bootstrap can briefly fail with EIO right after it.
 func bootstrapService(domain, path string) error {
+	enableAgent(domain)
 	var lastErr error
 	for range 20 {
 		out, err := exec.Command("launchctl", "bootstrap", domain, path).CombinedOutput()
@@ -222,7 +236,10 @@ func uninstallService() error {
 	if err != nil {
 		return err
 	}
-	stopService("gui/" + strconv.Itoa(os.Getuid()))
+	domain := "gui/" + strconv.Itoa(os.Getuid())
+	stopService(domain)
+	// launchd's record of a stopped Flock's disabled agent goes with the agent.
+	enableAgent(domain)
 	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 		return err
 	}
@@ -495,14 +512,17 @@ func appDirs() []string {
 	}
 }
 
-// stayStopped unloads the agent a stopped Flock was started by (at login): launchd would start a
-// daemon that only exits again and again (KeepAlive). Unloading ends this process.
+// stayStopped unloads the agent a stopped Flock was started by (at login, by a Flock stopped before
+// stopDaemon disabled the agent): launchd would start a daemon that only exits again and again
+// (KeepAlive). It disables the agent for the next logins. Unloading ends this process.
 func stayStopped(root string) {
 	// Not for a daemon run by hand, or when `flock start` came in between.
 	if os.Getenv("XPC_SERVICE_NAME") != launchLabel || !isStopped(root) {
 		return
 	}
-	_ = exec.Command("launchctl", "bootout", "gui/"+strconv.Itoa(os.Getuid())+"/"+launchLabel).Run()
+	domain := "gui/" + strconv.Itoa(os.Getuid())
+	disableAgent(domain)
+	_ = exec.Command("launchctl", "bootout", domain+"/"+launchLabel).Run()
 }
 
 // serviceUnloaded reports whether launchd doesn't have the agent, so no daemon is starting.
@@ -511,20 +531,27 @@ func serviceUnloaded() bool {
 }
 
 // stopDaemon unloads the agent, which stops the daemon and everything it runs (launchd asks the
-// daemon to end, and it stops its services), until restartService loads it again.
+// daemon to end, and it stops its services), and disables it, so it isn't loaded at the next
+// login either, until restartService loads it again.
 func stopDaemon() error {
-	target := "gui/" + strconv.Itoa(os.Getuid()) + "/" + launchLabel
-	stopService("gui/" + strconv.Itoa(os.Getuid()))
+	domain := "gui/" + strconv.Itoa(os.Getuid())
+	target := domain + "/" + launchLabel
+	disableAgent(domain)
+	stopService(domain)
 	if exec.Command("launchctl", "print", target).Run() == nil {
+		// Flock still runs, and so starts at login as before.
+		enableAgent(domain)
 		return fmt.Errorf("launchd did not unload %s — see `flock logs daemon`", launchLabel)
 	}
 	return nil
 }
 
 // restartService makes launchd kill and relaunch the daemon, or loads the agent after `flock stop`.
+// Either way the agent is enabled again, for the next login.
 func restartService() error {
 	domain := "gui/" + strconv.Itoa(os.Getuid())
 	target := domain + "/" + launchLabel
+	enableAgent(domain)
 	if err := exec.Command("launchctl", "print", target).Run(); err != nil {
 		path, _ := plistPath()
 		if !serviceInstalled() {

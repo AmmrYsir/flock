@@ -39,6 +39,12 @@ Running and publishing it needs Windows (the Windows App SDK's packaging tools a
 | Shell script shims in `bin/` | `php.exe`, `composer.exe`, `node.exe`, … in `%AppData%\Flock\bin` are hard links to `flock.exe`, which acts as `flock exec <tool>` under those names. The folder is prepended to the user PATH. |
 | CA trusted in the System keychain | CA added to the machine's Trusted Root store (`certutil -addstore Root`). PHP gets a bundle of the Windows root store + Flock's CA. |
 
+The helper runs only while Flock does: it starts on demand, not with Windows. The daemon starts it,
+and `flock stop` (Quit Flock) stops it, which takes Flock's block out of the hosts file. Its service
+lets the user who installed Flock start and stop it (only that, not change it), so neither needs
+administrator rights. `flock stop` also disables the "Flock Daemon" task, and `flock start`
+enables it again: a quit Flock doesn't start at the next sign-in.
+
 `flock install` asks for administrator rights once (UAC), for the hosts helper, the NRPT rule and the
 CA. It asks again only when the helper's revision changed (`hosts.HelperRevision`, raised with
 changes to the helper, not with every release), the rule is missing, or either is set up for
@@ -128,6 +134,11 @@ its default Git description may not be a version the updater can compare.
 - [ ] `flock restart` and the tray's Restart bring the daemon back with a new pid
 - [ ] Ports 80/443 taken (IIS, Skype…) → the warning names the program
 - [ ] Sign out and in → daemon starts; with "Open Flock at sign-in" on, the tray icon too
+- [ ] Quit Flock → no flockd.exe or flock-helper.exe in Task Manager, no `# BEGIN Flock` block in the
+      hosts file, the "Flock Daemon" task is disabled; sign out and in → still nothing runs; open the
+      app (or `flock start`) → task enabled, daemon and helper running, hosts block back
+- [ ] Updating from a Flock with HelperRevision 1 asks for administrator rights once; afterwards
+      Quit and Start don't
 - [ ] `flock uninstall` removes the task, PATH entry, hosts block, helper service, CA and Flock's
       files (binaries, PHP/Node versions, certificates, logs, caches), keeping only `config.json`
       and the services' data (PostgreSQL, MySQL, Redis, ...); `flock uninstall --purge` removes those too

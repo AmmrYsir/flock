@@ -493,7 +493,7 @@ msgid "general.restarting"
 msgstr "Reiniciando…"
 
 msgid "general.shows_the_flock_icon_in"
-msgstr "Muestra el icono de Flock en la bandeja al iniciar sesión. El demonio siempre se inicia con el equipo."
+msgstr "Muestra el icono de Flock en la bandeja al iniciar sesión. Flock se inicia con el equipo, salvo que hayas salido de él."
 
 msgid "general.sites_in_path_are_no"
 msgstr "Los sitios de {path} dejan de servirse. La carpeta y sus proyectos no se tocan."

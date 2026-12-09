@@ -13,8 +13,8 @@ Download the installer for your platform from the [download page](https://flockp
 The setup:
 
 - adds Flock's `bin` folder (with the `php`, `composer`, `node` and `npm` shims) to your PATH,
-- registers the **Flock Daemon** scheduled task, which starts at sign-in without a console window,
-- routes `*.test` to Flock's DNS server with a name-resolution policy rule, and installs a small helper service that keeps a `# BEGIN Flock` block in your hosts file as a fallback,
+- registers the **Flock Daemon** scheduled task, which starts at sign-in without a console window (unless you quit Flock),
+- routes `*.test` to Flock's DNS server with a name-resolution policy rule, and installs a small helper service that keeps a `# BEGIN Flock` block in your hosts file as a fallback while Flock runs,
 - adds Flock's certificate authority to the Trusted Root store.
 
 ## macOS
@@ -110,6 +110,6 @@ Switch off the switch at the top of the Flock panel, and switch it on to start F
 Run `flock stop`, and `flock start` to start Flock again.
 :::
 
-A stopped Flock stays stopped until you start it again or open the Flock app. If the Flock app opens at login, that starts Flock too. Flock's icon shows its state with a dot: none while it runs, orange when something needs attention, grey while it is stopped, and red when it should run and doesn't.
+A stopped Flock stays stopped until you start it again or open the Flock app. Nothing of it runs meanwhile, also not after logging in again or restarting the computer: its background service doesn't start, and on Windows the hosts helper stops too and takes Flock's entries out of the hosts file. If the Flock app opens at login, that starts Flock too. Flock's icon shows its state with a dot: none while it runs, orange when something needs attention, grey while it is stopped, and red when it should run and doesn't.
 
 On Linux without Flock's icon in the top bar, closing the window quits the app only, and Flock keeps running.
