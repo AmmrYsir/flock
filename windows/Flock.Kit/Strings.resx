@@ -635,7 +635,7 @@ Quit the app anyway? Flock keeps running.</value>
     <data name="General_OpenAtSignIn" xml:space="preserve">
         <value>Open Flock at sign-in</value>
     </data>
-    <data name="General_OpenAtSignInDescription" xml:space="preserve">
+    <data name="General_OpenAtSignInUnlessQuit" xml:space="preserve">
         <value>Shows the Flock icon in the notification area when you sign in. Flock itself starts at sign-in unless you quit it.</value>
     </data>
     <data name="General_Pid" xml:space="preserve">

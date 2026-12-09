@@ -590,7 +590,7 @@ Chcete aplikaci přesto ukončit? Flock poběží dál.</value>
     <data name="General_OpenAtSignIn" xml:space="preserve">
         <value>Spouštět Flock po přihlášení</value>
     </data>
-    <data name="General_OpenAtSignInDescription" xml:space="preserve">
+    <data name="General_OpenAtSignInUnlessQuit" xml:space="preserve">
         <value>Po přihlášení zobrazí ikonu Flocku v oznamovací oblasti. Samotný Flock se po přihlášení spustí, pokud jste ho neukončili.</value>
     </data>
     <data name="General_Pid" xml:space="preserve">

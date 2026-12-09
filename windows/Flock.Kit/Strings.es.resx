@@ -581,7 +581,7 @@ Encontrarás los detalles en %LocalAppData%\Flock\tray.log.</value>
     <data name="General_OpenAtSignIn" xml:space="preserve">
         <value>Abrir Flock al iniciar sesión</value>
     </data>
-    <data name="General_OpenAtSignInDescription" xml:space="preserve">
+    <data name="General_OpenAtSignInUnlessQuit" xml:space="preserve">
         <value>Muestra el icono de Flock en el área de notificación al iniciar sesión. Flock se inicia al iniciar sesión, salvo que hayas salido de él.</value>
     </data>
     <data name="General_Pid" xml:space="preserve">

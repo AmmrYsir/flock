@@ -88,7 +88,7 @@ impl GeneralPane {
     fn startup(&self) -> adw::PreferencesGroup {
         let group = group(tr!("general.startup"), "");
         let banner = self.banner.clone();
-        group.add(&switch_row(tr!("setup.open_flock_at_login"), tr!("general.shows_the_flock_icon_in"), autostart::enabled(), move |on| {
+        group.add(&switch_row(tr!("setup.open_flock_at_login"), tr!("general.icon_at_login_unless_quit"), autostart::enabled(), move |on| {
             if let Err(e) = autostart::set(on) {
                 report(&banner, Some(tr!("general.could_not_change_startup", error = e)));
             }

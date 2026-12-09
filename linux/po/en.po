@@ -456,6 +456,9 @@ msgstr "Flock's DNS server isn't running"
 msgid "general.folder"
 msgstr "Folder"
 
+msgid "general.icon_at_login_unless_quit"
+msgstr "Shows the Flock icon in the tray when you log in. Flock itself starts with your computer unless you quit it."
+
 msgid "general.language"
 msgstr "Language"
 
@@ -511,9 +514,6 @@ msgstr "Restart Daemon"
 
 msgid "general.restarting"
 msgstr "Restarting…"
-
-msgid "general.shows_the_flock_icon_in"
-msgstr "Shows the Flock icon in the tray when you log in. Flock itself starts with your computer unless you quit it."
 
 msgid "general.sites_in_path_are_no"
 msgstr "The sites in {path} are no longer served. The folder and its projects are not touched."
