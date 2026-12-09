@@ -31,16 +31,15 @@ import (
 	"flock/internal/paths"
 )
 
-// serviceStarts says when the scheduled task starts the daemon.
-const serviceStarts = "at login"
-
 // On Windows, `flock install` sets up:
 //
 //   - <root>\bin\php.exe, composer.exe, ... — hard links to flock.exe, which acts as
 //     `flock exec <tool>` when started under a tool's name (see ShimTool)
 //   - <root>\bin on the user's PATH (HKCU\Environment)
-//   - flockd.exe, which runs flock.exe without a console window (see cmd/flockd), started at
-//     logon by the "Flock Daemon" scheduled task as `flockd daemon --watchdog`
+//   - flockd.exe, which runs flock.exe without a console window (see cmd/flockd), started by
+//     `flock start` through the "Flock Daemon" scheduled task as `flockd daemon --watchdog`. The
+//     task has no trigger: Flock starts at sign-in only when the Flock app opens then (its "Open
+//     Flock at sign-in"), which runs `flock start`.
 //   - with administrator rights, once: the hosts helper service (flock-helper.exe, shipped next
 //     to flock.exe; see package hosts), an NRPT rule sending .<tld> to Flock's DNS server on
 //     127.0.0.1:53 (see package dns) and the Flock CA in the machine's trusted root store
@@ -212,30 +211,23 @@ func installService(root, bin string) error {
 		return err
 	}
 
-	if err := registerTask(exe, args); err != nil {
-		// Some policies forbid scheduled tasks for standard users; fall back to the Run key,
-		// which starts the daemon at logon but only restarts it through the watchdog.
-		fmt.Printf("! could not register a scheduled task (%v); starting the daemon at logon via the Run key instead\n", err)
-		return installRunKey(exe, args)
-	}
+	// Flock 1.3 and earlier started the daemon at logon through the Run key where a policy forbids
+	// scheduled tasks.
 	removeRunKey()
-	// An update of a stopped Flock leaves it stopped, and not started at the next logon either:
-	// `flock start` runs the task.
+	taskErr := registerTask(exe, args)
+	if taskErr != nil {
+		// Some policies forbid scheduled tasks for standard users: `flock start` then starts
+		// flockd.exe itself, which only restarts the daemon through the watchdog.
+		fmt.Printf("! could not register a scheduled task (%v); starting the daemon directly instead\n", taskErr)
+	}
+	// An update of a stopped Flock leaves it stopped: `flock start` starts it.
 	if isStopped(root) {
-		setTaskEnabled(false)
 		return nil
 	}
-	return runTask(root)
-}
-
-// setTaskEnabled turns the scheduled task's logon start on or off: while Flock is stopped, nothing
-// of it runs at logon. The user's own task, so no administrator rights are needed.
-func setTaskEnabled(on bool) {
-	flag := "/DISABLE"
-	if on {
-		flag = "/ENABLE"
+	if taskErr != nil {
+		return startDetached(exe, args)
 	}
-	_ = exec.Command("schtasks", "/Change", "/TN", taskName, flag).Run()
+	return runTask(root)
 }
 
 // daemonLauncher returns flockd.exe: the launcher shipped (and signed) next to the running flock.exe,
@@ -263,8 +255,6 @@ func daemonLauncher(bin string) ([]byte, error) {
 // before the task's program has started, so without waiting, a flockd.exe that Windows refuses to
 // run (Smart App Control, an App Control policy) would look like a running daemon.
 func runTask(root string) error {
-	// A disabled task (Flock was stopped) doesn't run.
-	setTaskEnabled(true)
 	before, _ := taskLastRun()
 	if out, err := exec.Command("schtasks", "/Run", "/TN", taskName).CombinedOutput(); err != nil {
 		return fmt.Errorf("start the daemon: %v: %s", err, bytes.TrimSpace(out))
@@ -321,11 +311,8 @@ func registerTask(exe string, args []string) error {
 	task := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>
-    <Description>Runs Flock (sites, PHP, mail, databases) in the background while you are signed in.</Description>
+    <Description>Runs Flock (sites, PHP, mail, databases) in the background from when you start it until you quit it.</Description>
   </RegistrationInfo>
-  <Triggers>
-    <LogonTrigger><Enabled>true</Enabled><UserId>%[1]s</UserId></LogonTrigger>
-  </Triggers>
   <Principals>
     <Principal id="Author"><UserId>%[1]s</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal>
   </Principals>
@@ -378,38 +365,13 @@ func taskInstalled() bool {
 	return exec.Command("schtasks", "/Query", "/TN", taskName).Run() == nil
 }
 
-func installRunKey(exe string, args []string) error {
-	k, _, err := registry.CreateKey(registry.CURRENT_USER, runKeyPath, registry.SET_VALUE)
-	if err != nil {
-		return err
-	}
-	defer k.Close()
-
-	line := syscall.EscapeArg(exe)
-	for _, a := range args {
-		line += " " + syscall.EscapeArg(a)
-	}
-	if err := k.SetStringValue(runKeyName, line); err != nil {
-		return err
-	}
-	return startDetached(exe, args)
-}
-
+// removeRunKey takes out the Run key value with which Flock 1.3 and earlier started the daemon at
+// logon where a policy forbids scheduled tasks.
 func removeRunKey() {
 	if k, err := registry.OpenKey(registry.CURRENT_USER, runKeyPath, registry.SET_VALUE); err == nil {
 		_ = k.DeleteValue(runKeyName)
 		k.Close()
 	}
-}
-
-func runKeyInstalled() bool {
-	k, err := registry.OpenKey(registry.CURRENT_USER, runKeyPath, registry.QUERY_VALUE)
-	if err != nil {
-		return false
-	}
-	defer k.Close()
-	_, _, err = k.GetStringValue(runKeyName)
-	return err == nil
 }
 
 // startDetached starts the daemon outside this process' job and console, so it survives the
@@ -429,9 +391,20 @@ func startDetached(exe string, args []string) error {
 	return cmd.Process.Release()
 }
 
-// serviceInstalled reports whether the daemon starts at sign-in, by scheduled task or Run key.
+// serviceInstalled reports whether `flock install` set up the daemon: its scheduled task, or where
+// a policy forbids that, flockd.exe alone.
 func serviceInstalled() bool {
-	return taskInstalled() || runKeyInstalled()
+	return taskInstalled() || launcherInstalled()
+}
+
+// launcherInstalled reports whether flockd.exe is installed.
+func launcherInstalled() bool {
+	root, err := paths.Root()
+	if err != nil {
+		return false
+	}
+	exe, _ := daemonCommand(root)
+	return fileExists(exe)
 }
 
 func uninstallService() error {
@@ -445,10 +418,9 @@ func uninstallService() error {
 			return fmt.Errorf("remove the scheduled task: %v: %s", err, bytes.TrimSpace(out))
 		}
 	}
-	if runKeyInstalled() {
-		removeRunKey()
-		stopDaemonProcess()
-	}
+	removeRunKey()
+	// A daemon flockd.exe was started without the task for.
+	stopDaemonProcess()
 	return nil
 }
 
@@ -551,16 +523,8 @@ func shutDownDaemon(root string) bool {
 // before to be gone, so there is nothing to start a second time.
 func serviceUnloaded() bool { return false }
 
-// stayStopped: the watchdog ends when the daemon exits cleanly, and the task with it. A Flock
-// stopped before stopDaemon turned the task off gets it turned off here, for the next logons, and
-// its helper (which started with Windows) stopped.
-func stayStopped(root string) {
-	if !isStopped(root) || !taskInstalled() {
-		return
-	}
-	setTaskEnabled(false)
-	_ = hosts.StopHelper()
-}
+// stayStopped: the watchdog ends when the daemon exits cleanly, and the task with it.
+func stayStopped(string) {}
 
 // stopDaemon stops the daemon and everything it runs, until restartService starts it: it asks the
 // daemon to stop, then ends the scheduled task and whatever is left.
@@ -575,14 +539,10 @@ func stopDaemon() error {
 	if !waitDaemonGone(root) {
 		return fmt.Errorf("the daemon still answers after 10s — see `flock logs daemon`")
 	}
-	// Nothing of a stopped Flock runs: not the hosts helper, and nothing at the next logon. A helper
-	// set up before the user could stop it (HelperRevision 1) keeps running until `flock install`
-	// replaces it (see hosts.StopHelper).
+	// Nothing of a stopped Flock runs, the hosts helper neither. One set up before the user could
+	// stop it (HelperRevision 1) keeps running until `flock install` replaces it (see hosts.StopHelper).
 	if err := hosts.StopHelper(); err != nil {
 		fmt.Println("! " + err.Error())
-	}
-	if taskInstalled() {
-		setTaskEnabled(false)
 	}
 	return nil
 }
@@ -601,7 +561,7 @@ func restartService() error {
 		waitDaemonGone(root)
 		return runTask(root)
 	}
-	if runKeyInstalled() {
+	if launcherInstalled() {
 		stopDaemonProcess()
 		waitDaemonGone(root)
 		exe, args := daemonCommand(root)

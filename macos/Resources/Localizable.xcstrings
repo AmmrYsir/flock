@@ -4071,28 +4071,6 @@
         }
       }
     },
-    "general.open_flocks_menu_bar_app" : {
-      "localizations" : {
-        "cs" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Spouštět aplikaci Flock v řádku nabídek po přihlášení"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Open Flock’s menu bar app at login"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Abrir la app de la barra de menús de Flock al iniciar sesión"
-          }
-        }
-      }
-    },
     "general.ports %@ %@" : {
       "comment" : "{http}: the HTTP port, {https}: the HTTPS port",
       "localizations" : {
@@ -4313,6 +4291,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Los sitios de %@ dejan de servirse. La carpeta y sus proyectos no se tocan."
+          }
+        }
+      }
+    },
+    "general.start_flock_at_login" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spustit Flock po přihlášení"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start Flock at login"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Iniciar Flock al iniciar sesión"
           }
         }
       }

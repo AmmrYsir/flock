@@ -20,11 +20,7 @@ import (
 	"flock/internal/certs"
 	"flock/internal/dns"
 	"flock/internal/node"
-	"flock/internal/paths"
 )
-
-// serviceStarts says when the system unit starts the daemon.
-const serviceStarts = "with the computer"
 
 const (
 	profileMarker = "# Flock (added by `flock install`)"
@@ -191,7 +187,9 @@ func dirExists(path string) bool {
 
 // unitTemplate is flock@.service, the daemon of the user it is instantiated for. A system unit
 // rather than a user one, so the daemon can be given CAP_NET_BIND_SERVICE for ports 80 and 443.
-// Where to find the user's flock and data dir is in each instance's drop-in (instanceDropIn).
+// Where to find the user's flock and data dir is in each instance's drop-in (instanceDropIn). It
+// isn't enabled (no [Install]): it runs from `flock start` until `flock stop`, and the Flock app
+// starts it at login when it opens then (its "Launch at login"). linux/packaging has a copy.
 const unitTemplate = `# Managed by Flock
 [Unit]
 Description=Flock local development environment for %i
@@ -202,9 +200,6 @@ User=%i
 AmbientCapabilities=CAP_NET_BIND_SERVICE
 Restart=always
 RestartSec=2
-
-[Install]
-WantedBy=multi-user.target
 `
 
 // serviceUser is the user whose daemon this flock manages, and so the unit's instance name.
@@ -274,15 +269,11 @@ func dropInPath(name string) string {
 }
 
 // instanceDropIn runs bin's daemon with root as its data dir and the PATH `flock install` gives
-// the shell, logging where `flock logs daemon` reads. While Flock is stopped (paths.Stopped),
-// systemd doesn't start the daemon at all, also not with the computer.
+// the shell, logging where `flock logs daemon` reads.
 func instanceDropIn(root, bin string) string {
 	path := strings.Join([]string{filepath.Join(root, "bin"), node.GlobalBin(node.CurrentGlobalDir(root)),
 		"/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin"}, ":")
-	return managedMarker + "\n[Unit]\n" +
-		// A condition's path isn't quoted or unescaped; only its specifiers are expanded.
-		"ConditionPathExists=!" + strings.ReplaceAll(paths.Stopped(root), "%", "%%") + "\n" +
-		"[Service]\n" +
+	return managedMarker + "\n[Service]\n" +
 		"Environment=" + systemdQuote("FLOCK_HOME="+root, false) + " " + systemdQuote("PATH="+path, false) + "\n" +
 		"ExecStart=\n" +
 		"ExecStart=" + systemdQuote(bin, true) + " daemon --log-file " + systemdQuote(filepath.Join(root, "log", "daemon.log"), true) + "\n"
@@ -330,6 +321,13 @@ func installService(root, _ string) error {
 	return systemctl("restart", unitName(name))
 }
 
+// unitEnabled reports whether name's daemon starts with the computer, as Flock 1.3 and earlier set
+// it up.
+func unitEnabled(name string) bool {
+	out, _ := exec.Command("systemctl", "is-enabled", unitName(name)).Output()
+	return strings.TrimSpace(string(out)) == "enabled"
+}
+
 // serviceInstalled reports whether the user's daemon unit is set up.
 func serviceInstalled() bool {
 	name, err := serviceUser()
@@ -365,9 +363,8 @@ func stopDaemon() error {
 	return uninstallService()
 }
 
-// stayStopped stops the unit a stopped Flock was started by (with the computer, through a drop-in
-// from before instanceDropIn's condition): systemd would start a daemon that only exits again and
-// again (Restart=always). Stopping ends this process.
+// stayStopped stops the unit a stopped Flock was started by (with the computer): systemd would
+// start a daemon that only exits again and again (Restart=always). Stopping ends this process.
 func stayStopped(root string) {
 	name, err := serviceUser()
 	// Not for a daemon run by hand, or when `flock start` came in between.
@@ -415,7 +412,7 @@ func ensurePrivileged(cmd *cobra.Command, s *state, _ string, ca *certs.CA) erro
 	bin := filepath.Join(s.root, "bin", exeName("flock"))
 	anchor := caAnchorPath(name)
 
-	ok := fileExists(templatePath()) &&
+	ok := fileExists(templatePath()) && !unitEnabled(name) &&
 		fileHas(dropInPath(name), instanceDropIn(s.root, bin)) &&
 		(fileHas(polkitRule, polkitRuleContent) || unreadable(polkitRule)) &&
 		dns.ResolvedProblem(s.cfg.TLD, s.cfg.Ports.DNS) == "" &&
@@ -587,8 +584,11 @@ func setupPrivileged(name, root, tld string, dnsPort int, caPath string) error {
 	if err := runRoot("systemctl", "daemon-reload"); err != nil {
 		return err
 	}
-	if err := runRoot("systemctl", "enable", unitName(name)); err != nil {
-		return err
+	// Flock 1.3 and earlier enabled it, so it started with the computer.
+	if unitEnabled(name) {
+		if err := runRoot("systemctl", "disable", unitName(name)); err != nil {
+			return err
+		}
 	}
 
 	if !fileHas(dns.ResolvedFile(), dns.ResolvedContent(tld, dnsPort)) {

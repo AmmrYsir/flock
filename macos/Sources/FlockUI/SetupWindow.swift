@@ -62,7 +62,7 @@ struct SetupWindow: View {
                         item(Text("setup.trusted_https_title"), Text("setup.macos_asks_for_your_password_twice"), symbol: "lock.fill")
                     }
                     Section {
-                        Toggle("general.open_flocks_menu_bar_app", isOn: Binding(get: { launchAtLogin }, set: { launchAtLogin = $0 }))
+                        Toggle("general.start_flock_at_login", isOn: Binding(get: { launchAtLogin }, set: { launchAtLogin = $0 }))
                             .toggleStyle(.checkbox)
                     }
                     // Settings → General has it too, but only once Flock is set up.

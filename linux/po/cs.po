@@ -448,9 +448,6 @@ msgstr "DNS server Flocku neběží"
 msgid "general.folder"
 msgstr "Složka"
 
-msgid "general.icon_at_login_unless_quit"
-msgstr "Po přihlášení zobrazí ikonu Flocku v oznamovací oblasti. Samotný Flock se spouští spolu s počítačem, pokud jste ho neukončili."
-
 msgid "general.language"
 msgstr "Jazyk"
 
@@ -507,6 +504,9 @@ msgstr "Weby ve složce {path} se přestanou obsluhovat. Složka ani její proje
 
 msgid "general.software_updater"
 msgstr "Aktualizace softwaru"
+
+msgid "general.start_at_login_description"
+msgstr "Po přihlášení spustí Flock a zobrazí jeho ikonu v oznamovací oblasti."
 
 msgid "general.startup"
 msgstr "Spouštění"

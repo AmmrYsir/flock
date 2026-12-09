@@ -194,7 +194,6 @@ func TestInstanceDropInQuoting(t *testing.T) {
 	for _, want := range []string{
 		`Environment="FLOCK_HOME=/home/a \"b\"/50%% $x" "PATH=/home/a \"b\"/50%% $x/bin:`,
 		"ExecStart=\n",
-		"[Unit]\nConditionPathExists=!/home/a \"b\"/50%% $x/stopped\n",
 		`ExecStart="/home/a \"b\"/50%% $$x/bin/flock" daemon --log-file "/home/a \"b\"/50%% $$x/log/daemon.log"`,
 	} {
 		if !strings.Contains(got, want) {
