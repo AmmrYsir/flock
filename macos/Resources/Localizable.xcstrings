@@ -4071,28 +4071,6 @@
         }
       }
     },
-    "general.open_flocks_menu_bar_app" : {
-      "localizations" : {
-        "cs" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Spouštět aplikaci Flock v řádku nabídek po přihlášení"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Open Flock’s menu bar app at login"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Abrir la app de la barra de menús de Flock al iniciar sesión"
-          }
-        }
-      }
-    },
     "general.ports %@ %@" : {
       "comment" : "{http}: the HTTP port, {https}: the HTTPS port",
       "localizations" : {
@@ -4313,6 +4291,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Los sitios de %@ dejan de servirse. La carpeta y sus proyectos no se tocan."
+          }
+        }
+      }
+    },
+    "general.start_flock_at_login" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spustit Flock po přihlášení"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start Flock at login"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Iniciar Flock al iniciar sesión"
           }
         }
       }
@@ -10967,6 +10967,28 @@
         }
       }
     },
+    "setup.background_until_quit" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Démon Flocku obsluhuje vaše weby a služby od otevření Flocku, dokud ho neukončíte."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The Flock daemon serves your sites and services from when you open Flock until you quit it."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El demonio de Flock sirve tus sitios y servicios desde que abres Flock hasta que lo cierras."
+          }
+        }
+      }
+    },
     "setup.check_again_title_case" : {
       "localizations" : {
         "cs" : {
@@ -11051,28 +11073,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Algo salió mal. La salida de abajo indica qué; puedes volver a intentarlo."
-          }
-        }
-      }
-    },
-    "setup.flock_daemon_serves_your_sites" : {
-      "localizations" : {
-        "cs" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Démon Flocku obsluhuje vaše weby a služby a spouští se po každém přihlášení."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The Flock daemon serves your sites and services, and starts whenever you log in."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El demonio de Flock sirve tus sitios y servicios, y se inicia cada vez que inicias sesión."
           }
         }
       }

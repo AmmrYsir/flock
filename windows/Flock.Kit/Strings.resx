@@ -635,9 +635,6 @@ Quit the app anyway? Flock keeps running.</value>
     <data name="General_OpenAtSignIn" xml:space="preserve">
         <value>Open Flock at sign-in</value>
     </data>
-    <data name="General_OpenAtSignInDescription" xml:space="preserve">
-        <value>Shows the Flock icon in the notification area when you sign in. The daemon itself always starts at sign-in.</value>
-    </data>
     <data name="General_Pid" xml:space="preserve">
         <value>pid {0}</value>
         <comment>{0}: the process id</comment>
@@ -681,6 +678,9 @@ Quit the app anyway? Flock keeps running.</value>
     </data>
     <data name="General_Restarting" xml:space="preserve">
         <value>Restarting…</value>
+    </data>
+    <data name="General_StartAtSignInDescription" xml:space="preserve">
+        <value>Starts Flock and shows its icon in the notification area when you sign in.</value>
     </data>
     <data name="General_Startup" xml:space="preserve">
         <value>Startup</value>
@@ -1579,8 +1579,8 @@ Quit the app anyway? Flock keeps running.</value>
     <data name="Setup_Background" xml:space="preserve">
         <value>Runs in the background</value>
     </data>
-    <data name="Setup_BackgroundDescription" xml:space="preserve">
-        <value>The Flock daemon serves your sites and services, and starts whenever you sign in.</value>
+    <data name="Setup_BackgroundUntilQuit" xml:space="preserve">
+        <value>The Flock daemon serves your sites and services from when you open Flock until you quit it.</value>
     </data>
     <data name="Setup_BothInstalled" xml:space="preserve">
         <value>{0} and {1} are installed</value>
