@@ -1439,8 +1439,8 @@ Chcete aplikaci přesto ukončit? Flock poběží dál.</value>
     <data name="Setup_Background" xml:space="preserve">
         <value>Běží na pozadí</value>
     </data>
-    <data name="Setup_BackgroundDescription" xml:space="preserve">
-        <value>Démon Flocku obsluhuje vaše weby a služby a spouští se při každém přihlášení.</value>
+    <data name="Setup_BackgroundUntilQuit" xml:space="preserve">
+        <value>Démon Flocku obsluhuje vaše weby a služby od otevření Flocku, dokud ho neukončíte.</value>
     </data>
     <data name="Setup_BothInstalled" xml:space="preserve">
         <value>{0} a {1} jsou nainstalované</value>

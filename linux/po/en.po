@@ -1230,6 +1230,9 @@ msgstr "Back"
 msgid "setup.background"
 msgstr "Runs in the background"
 
+msgid "setup.background_until_quit"
+msgstr "The Flock daemon serves your sites and services from when you open Flock until you quit it."
+
 msgid "setup.check_again_title_case"
 msgstr "Check Again"
 
@@ -1247,9 +1250,6 @@ msgstr "{error}Try again in Settings → {pane}."
 
 msgid "setup.failed"
 msgstr "Something went wrong. The output below says what; you can try again."
-
-msgid "setup.flock_daemon_serves_your_sites_and"
-msgstr "The Flock daemon serves your sites and services, and starts with your computer."
 
 msgid "setup.flock_makes_them_the_default"
 msgid_plural "setup.flock_makes_them_the_default"

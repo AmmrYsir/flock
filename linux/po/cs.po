@@ -1180,6 +1180,9 @@ msgstr "Zpět"
 msgid "setup.background"
 msgstr "Běží na pozadí"
 
+msgid "setup.background_until_quit"
+msgstr "Démon Flocku obsluhuje vaše weby a služby od otevření Flocku, dokud ho neukončíte."
+
 msgid "setup.check_again_title_case"
 msgstr "Zkontrolovat znovu"
 
@@ -1197,9 +1200,6 @@ msgstr "{error}Zkuste to znovu v Nastavení → {pane}."
 
 msgid "setup.failed"
 msgstr "Něco se pokazilo. Co přesně, uvádí výstup níže; můžete to zkusit znovu."
-
-msgid "setup.flock_daemon_serves_your_sites_and"
-msgstr "Démon Flocku obsluhuje vaše weby a služby a spouští se spolu s počítačem."
 
 msgid "setup.flock_makes_them_the_default"
 msgid_plural "setup.flock_makes_them_the_default"

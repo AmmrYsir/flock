@@ -1418,8 +1418,8 @@ Encontrarás los detalles en %LocalAppData%\Flock\tray.log.</value>
     <data name="Setup_Background" xml:space="preserve">
         <value>Se ejecuta en segundo plano</value>
     </data>
-    <data name="Setup_BackgroundDescription" xml:space="preserve">
-        <value>El demonio de Flock sirve tus sitios y servicios, y se inicia cada vez que inicias sesión.</value>
+    <data name="Setup_BackgroundUntilQuit" xml:space="preserve">
+        <value>El demonio de Flock sirve tus sitios y servicios desde que abres Flock hasta que lo cierras.</value>
     </data>
     <data name="Setup_BothInstalled" xml:space="preserve">
         <value>{0} y {1} están instalados</value>
